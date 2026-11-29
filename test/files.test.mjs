@@ -182,3 +182,30 @@ test('discoverInstructionFiles walks every ancestor layer from project root to c
   const midFile = middles.find((f) => f.displayPath === 'packages/AGENTS.md');
   assert.equal(midFile.content, 'Mid layer');
 });
+
+test('discoverInstructionFiles 不把以 .. 开头的目录名误判成非后代', (t) => {
+  const tmpDshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-dshhome-'));
+  const tmpAgentsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-agentshome-'));
+  const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-proj-'));
+  t.after(() => {
+    for (const d of [tmpDshHome, tmpAgentsHome, tmpProject]) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  fs.mkdirSync(path.join(tmpProject, '.git'), { recursive: true });
+  // 目录名以两个点开头是合法的；早期实现用 rel.startsWith('..') 判断非后代，
+  // 会把这类目录连同其下的 AGENTS.md 一起漏掉。
+  const dotdot = path.join(tmpProject, '..foo');
+  fs.mkdirSync(dotdot, { recursive: true });
+  fs.writeFileSync(path.join(dotdot, 'AGENTS.md'), 'Dotdot dir rule', 'utf-8');
+  // 关键：cwd 必须在 ..foo 里面，这样 projectRoot 才是外层项目、
+  // 才会走到「子目录扫描」分支（cwd 等于根时走的是另一条路径）。
+  const inner = path.join(dotdot, 'inner');
+  fs.mkdirSync(inner, { recursive: true });
+
+  const files = discoverInstructionFiles(inner, 'auto', tmpDshHome, tmpAgentsHome);
+  const hit = files.find((f) => f.displayPath === '..foo/AGENTS.md');
+  assert.ok(hit, '以 .. 开头的目录必须被当作正常子目录');
+  assert.equal(hit.content, 'Dotdot dir rule');
+});

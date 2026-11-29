@@ -318,19 +318,28 @@ export function discoverInstructionFiles(
   // 子目录扫描：projectRoot → cwd 的每一层（对齐官方 ancestorChain）
   const normalizedRoot = path.resolve(projectRoot);
   const normalizedCwd = path.resolve(workspaceDir);
-  // path.relative 以 '..' 开头或返回绝对路径即非后代，天然排除 C:\proj 与
-  // C:\proj-other 这类「字符串前缀相同但并非子目录」的兄弟路径。
+  // path.relative 返回「以 .. 段开头」或绝对路径时才是非后代。
+  // 不能只判 rel.startsWith('..')：那会把名为 "..foo" 的合法目录也误判成非后代
+  // （实测目录名以 .. 开头时该目录下的 AGENTS.md 会被漏扫）。必须按「..」这个
+  // 完整路径段判断，故同时看 '..' 本身与 '..' + 分隔符两种形态。
   const rel = path.relative(normalizedRoot, normalizedCwd);
   const isDescendant =
-    normalizedCwd !== normalizedRoot && !rel.startsWith('..') && !path.isAbsolute(rel);
+    normalizedCwd !== normalizedRoot &&
+    rel !== '..' &&
+    !rel.startsWith(`..${path.sep}`) &&
+    !rel.startsWith('../') &&
+    !path.isAbsolute(rel);
   // 家目录本身不算任何项目的子目录：从家目录启动会命中兜底返回的
   // 「家目录的上一级」，若不排除，~/CLAUDE.md（全局环境记忆）会被当作
   // 子目录指令重新注入。
   if (isDescendant && normalizedCwd !== path.resolve(os.homedir())) {
     // 从 cwd 向上收集到 root 的前一层，再反转成 root→cwd 的宽泛→具体顺序。
+    // 用 path.relative 判断「是否已到达 root」而不是字符串全等：Windows 上
+    // 路径大小写不敏感（path.relative('C:\\Proj','c:\\proj\\sub') 返回 'sub'），
+    // 用全等比较会在大小写不一致时一路爬到盘符才停。
     const chain: string[] = [];
     let current = normalizedCwd;
-    while (current !== normalizedRoot) {
+    while (path.relative(normalizedRoot, current) !== '') {
       chain.push(current);
       const parent = path.dirname(current);
       if (parent === current) break; // 防御：路径异常时不死循环
