@@ -108,7 +108,10 @@ test('discoverInstructionFiles never loads ~/CLAUDE.md when cwd is home director
 
   // 当会话 cwd 是家目录时，即使家目录存在 CLAUDE.md，也绝对不能加载 project-claude 或 subdirectory
   const filesAtHome = discoverInstructionFiles(home, 'auto', emptyGlobalDir, emptyGlobalDir);
-  const homeClaude = filesAtHome.find(f => f.file.toLowerCase().includes('claude.md'));
+  // 注意：字段是 path 不是 file。此前写错字段名时，filesAtHome 为空的情况下
+  // find 回调根本不执行，断言拿到 undefined 直接通过——这条「家目录隔离」的
+  // 核心安全断言从未真正生效过。
+  const homeClaude = filesAtHome.find((f) => f.path.toLowerCase().includes('claude.md'));
   assert.equal(homeClaude, undefined, '~/CLAUDE.md must NEVER be loaded when cwd is home');
 });
 

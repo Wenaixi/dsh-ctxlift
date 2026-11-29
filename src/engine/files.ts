@@ -232,21 +232,24 @@ export function discoverInstructionFiles(
   const claudeGlobal = path.join(dshHome, 'CLAUDE.md');
 
   if (preference === 'both') {
-    if (fs.existsSync(agentsGlobal)) {
-      globalItems.push({
-        path: agentsGlobal,
-        displayPath: '~/.dsh/AGENTS.md',
-        category: 'global',
-        content: fs.readFileSync(agentsGlobal, 'utf-8')
-      });
-    }
-    if (fs.existsSync(claudeGlobal)) {
-      globalItems.push({
-        path: claudeGlobal,
-        displayPath: '~/.dsh/CLAUDE.md',
-        category: 'global',
-        content: fs.readFileSync(claudeGlobal, 'utf-8')
-      });
+    // 读取必须包 try/catch：文件存在但不可读（被编辑器/杀软占用、或该路径
+    // 实际是个目录 EISDIR）时，异常会冒泡出 discoverInstructionFiles →
+    // handlePreStep → agent/pre-step，让该会话每一步都失败。兄弟分支都做了保护。
+    for (const [filePath, displayPath] of [
+      [agentsGlobal, '~/.dsh/AGENTS.md'],
+      [claudeGlobal, '~/.dsh/CLAUDE.md']
+    ] as const) {
+      if (!fs.existsSync(filePath)) continue;
+      try {
+        globalItems.push({
+          path: filePath,
+          displayPath,
+          category: 'global',
+          content: fs.readFileSync(filePath, 'utf-8')
+        });
+      } catch {
+        // 读不到就跳过这一份，不影响其余发现
+      }
     }
   } else {
     const globalInfo = resolveGlobalInstructionFile(preference, dshHome);
