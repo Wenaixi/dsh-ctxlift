@@ -89,6 +89,14 @@ export class InstructionsGuardService extends TypertRemoteService {
     if (typeof payload?.content !== 'string') {
       throw new Error('saveGlobalContent requires a string "content" field; refusing to write');
     }
+    // RPC 是跨进程 JSON，运行时类型不受 TypeScript 联合类型约束。这里显式拒绝
+    // 非法 filename，避免「前端传了小写 claude.md、用户以为改了 CLAUDE.md、
+    // 实际覆盖了 AGENTS.md」这类静默误写。领域层的白名单兜底保留作为第二道防线。
+    if (payload?.filename !== 'AGENTS.md' && payload?.filename !== 'CLAUDE.md') {
+      throw new Error(
+        'saveGlobalContent requires "filename" to be "AGENTS.md" or "CLAUDE.md"; refusing to write'
+      );
+    }
     const dshHome = this.customDshHome ?? getDshHomeDir();
     return saveGlobalInstructionFile(payload.filename, payload.content, dshHome);
   }

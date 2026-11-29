@@ -68,7 +68,7 @@ test('Project file discovery distinguishes root and nested instructions', (t) =>
   fs.writeFileSync(path.join(subDir, 'AGENTS.md'), 'Sub Agents', 'utf-8');
 
   // 模拟当前会话处于子目录 packages/core 下执行
-  const files = discoverInstructionFiles(subDir, 'auto', emptyGlobalDir);
+  const files = discoverInstructionFiles(subDir, 'auto', emptyGlobalDir, emptyGlobalDir);
   assert.equal(files.length, 3);
 
   const rootClaude = files.find(f => f.category === 'project-claude');
@@ -107,7 +107,75 @@ test('discoverInstructionFiles never loads ~/CLAUDE.md when cwd is home director
   });
 
   // 当会话 cwd 是家目录时，即使家目录存在 CLAUDE.md，也绝对不能加载 project-claude 或 subdirectory
-  const filesAtHome = discoverInstructionFiles(home, 'auto', emptyGlobalDir);
+  const filesAtHome = discoverInstructionFiles(home, 'auto', emptyGlobalDir, emptyGlobalDir);
   const homeClaude = filesAtHome.find(f => f.file.toLowerCase().includes('claude.md'));
   assert.equal(homeClaude, undefined, '~/CLAUDE.md must NEVER be loaded when cwd is home');
+});
+
+test('discoverInstructionFiles loads AGENTS.md from the shared ~/.agents root', (t) => {
+  const tmpDshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-dshhome-'));
+  const tmpAgentsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-agentshome-'));
+  const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-proj-'));
+  t.after(() => {
+    for (const d of [tmpDshHome, tmpAgentsHome, tmpProject]) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  fs.writeFileSync(path.join(tmpAgentsHome, 'AGENTS.md'), 'Shared agents rule', 'utf-8');
+  fs.mkdirSync(path.join(tmpProject, '.git'), { recursive: true });
+
+  const files = discoverInstructionFiles(tmpProject, 'auto', tmpDshHome, tmpAgentsHome);
+  const shared = files.find((f) => f.path === path.join(tmpAgentsHome, 'AGENTS.md'));
+  assert.ok(shared, '~/.agents/AGENTS.md must be discovered as a global root');
+  assert.equal(shared.category, 'global');
+  assert.equal(shared.content, 'Shared agents rule');
+  assert.equal(shared.displayPath, '~/.agents/AGENTS.md');
+});
+
+test('discoverInstructionFiles dedupes identical content across the two global roots', (t) => {
+  const tmpDshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-dshhome-'));
+  const tmpAgentsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-agentshome-'));
+  const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-proj-'));
+  t.after(() => {
+    for (const d of [tmpDshHome, tmpAgentsHome, tmpProject]) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  const same = 'Same rule body\n';
+  fs.writeFileSync(path.join(tmpDshHome, 'AGENTS.md'), same, 'utf-8');
+  fs.writeFileSync(path.join(tmpAgentsHome, 'AGENTS.md'), same, 'utf-8');
+  fs.mkdirSync(path.join(tmpProject, '.git'), { recursive: true });
+
+  const files = discoverInstructionFiles(tmpProject, 'auto', tmpDshHome, tmpAgentsHome);
+  const globals = files.filter((f) => f.category === 'global');
+  assert.equal(globals.length, 1, 'identical global content must render only once');
+  assert.equal(globals[0].displayPath, '~/.dsh/AGENTS.md', 'the dsh-home copy wins');
+});
+
+test('discoverInstructionFiles walks every ancestor layer from project root to cwd', (t) => {
+  const tmpDshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-dshhome-'));
+  const tmpAgentsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-agentshome-'));
+  const tmpProject = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-test-proj-'));
+  t.after(() => {
+    for (const d of [tmpDshHome, tmpAgentsHome, tmpProject]) {
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  fs.mkdirSync(path.join(tmpProject, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(tmpProject, 'AGENTS.md'), 'Root', 'utf-8');
+  const mid = path.join(tmpProject, 'packages');
+  const deep = path.join(mid, 'core');
+  fs.mkdirSync(deep, { recursive: true });
+  fs.writeFileSync(path.join(mid, 'AGENTS.md'), 'Mid layer', 'utf-8');
+  fs.writeFileSync(path.join(deep, 'AGENTS.md'), 'Leaf', 'utf-8');
+
+  const files = discoverInstructionFiles(deep, 'auto', tmpDshHome, tmpAgentsHome);
+  const middles = files.filter((f) => f.category === 'subdirectory');
+  const paths = middles.map((f) => f.displayPath).sort();
+  assert.deepEqual(paths, ['packages/AGENTS.md', 'packages/core/AGENTS.md']);
+  const midFile = middles.find((f) => f.displayPath === 'packages/AGENTS.md');
+  assert.equal(midFile.content, 'Mid layer');
 });

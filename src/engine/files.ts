@@ -30,6 +30,27 @@ export function getDshHomeDir(): string {
 }
 
 /**
+ * 获取共享 agent 配置目录 (~/.agents 或 $DSH_AGENTS_HOME)
+ *
+ * 官方 dsh-agent-instructions 把 <dshHome>/AGENTS.md 与 <agentsHome>/AGENTS.md
+ * 当作两个独立的全局根一并加载（其余 .agents 目录的用途是跨 agent 工具共享配置）。
+ * 本插件此前只认 dshHome，于是 ~/.agents/AGENTS.md 的内容在整条替换时会被静默丢弃。
+ */
+export function getAgentsHomeDir(): string {
+  const envAgentsHome = process.env.DSH_AGENTS_HOME;
+  if (envAgentsHome && envAgentsHome.trim().length > 0) {
+    const raw = envAgentsHome.trim();
+    // 支持 ~ 前缀（与官方 dsh-home-paths 的行为对齐）
+    if (raw === '~') return os.homedir();
+    if (raw.startsWith('~/') || raw.startsWith('~\\')) {
+      return path.join(os.homedir(), raw.slice(2));
+    }
+    return path.resolve(raw);
+  }
+  return path.join(os.homedir(), '.agents');
+}
+
+/**
  * 解析全局指令文件状态与内容
  */
 export function resolveGlobalInstructionFile(
@@ -197,18 +218,22 @@ export function findProjectRoot(startDir: string): string {
 export function discoverInstructionFiles(
   workspaceDir: string,
   preference: GlobalFilePreference = 'auto',
-  customDshHome?: string
+  customDshHome?: string,
+  customAgentsHome?: string
 ): InstructionFileItem[] {
   const result: InstructionFileItem[] = [];
+  // 全局根先收集、后统一 push：这样一来 ~/.agents 的去重要和 ~/.dsh 那份比较，
+  // 而官方语义正是「dsh home 那份优先，内容相同则不重复渲染」。
+  const globalItems: InstructionFileItem[] = [];
 
-  // 1. 全局文件扫描
+  // 1. 全局文件扫描——根一：~/.dsh
   const dshHome = customDshHome ?? getDshHomeDir();
   const agentsGlobal = path.join(dshHome, 'AGENTS.md');
   const claudeGlobal = path.join(dshHome, 'CLAUDE.md');
 
   if (preference === 'both') {
     if (fs.existsSync(agentsGlobal)) {
-      result.push({
+      globalItems.push({
         path: agentsGlobal,
         displayPath: '~/.dsh/AGENTS.md',
         category: 'global',
@@ -216,7 +241,7 @@ export function discoverInstructionFiles(
       });
     }
     if (fs.existsSync(claudeGlobal)) {
-      result.push({
+      globalItems.push({
         path: claudeGlobal,
         displayPath: '~/.dsh/CLAUDE.md',
         category: 'global',
@@ -226,7 +251,7 @@ export function discoverInstructionFiles(
   } else {
     const globalInfo = resolveGlobalInstructionFile(preference, dshHome);
     if (globalInfo.exists && globalInfo.content.trim().length > 0) {
-      result.push({
+      globalItems.push({
         path: globalInfo.primaryPath,
         displayPath: `~/.dsh/${globalInfo.activeFilename}`,
         category: 'global',
@@ -234,6 +259,29 @@ export function discoverInstructionFiles(
       });
     }
   }
+
+  // 1b. 全局文件扫描——根二：~/.agents（官方固定读 AGENTS.md，无 CLAUDE.md 变体）
+  const agentsHome = customAgentsHome ?? getAgentsHomeDir();
+  const agentsShared = path.join(agentsHome, 'AGENTS.md');
+  if (fs.existsSync(agentsShared)) {
+    try {
+      const content = fs.readFileSync(agentsShared, 'utf-8');
+      // 与官方 candidate-group 语义对齐：与 ~/.dsh 那份 trim 后相同则只保留前者
+      const duplicated = globalItems.some((g) => g.content.trim() === content.trim());
+      if (content.trim().length > 0 && !duplicated) {
+        globalItems.push({
+          path: agentsShared,
+          displayPath: '~/.agents/AGENTS.md',
+          category: 'global',
+          content
+        });
+      }
+    } catch {
+      // 读取失败则跳过这个根，不影响其余发现
+    }
+  }
+
+  result.push(...globalItems);
 
   // 2. 项目与工作区扫描
   const projectRoot = findProjectRoot(workspaceDir);
@@ -264,21 +312,36 @@ export function discoverInstructionFiles(
     }
   }
 
-  // 子目录扫描（如果当前工作区是项目根的深层子目录）
+  // 子目录扫描：projectRoot → cwd 的每一层（对齐官方 ancestorChain）
   const normalizedRoot = path.resolve(projectRoot);
   const normalizedCwd = path.resolve(workspaceDir);
+  // path.relative 以 '..' 开头或返回绝对路径即非后代，天然排除 C:\proj 与
+  // C:\proj-other 这类「字符串前缀相同但并非子目录」的兄弟路径。
+  const rel = path.relative(normalizedRoot, normalizedCwd);
+  const isDescendant =
+    normalizedCwd !== normalizedRoot && !rel.startsWith('..') && !path.isAbsolute(rel);
   // 家目录本身不算任何项目的子目录：从家目录启动会命中兜底返回的
   // 「家目录的上一级」，若不排除，~/CLAUDE.md（全局环境记忆）会被当作
   // 子目录指令重新注入。
-  if (
-    normalizedCwd !== normalizedRoot &&
-    normalizedCwd.startsWith(normalizedRoot) &&
-    normalizedCwd !== path.resolve(os.homedir())
-  ) {
-    const subCandidates = ['CLAUDE.md', 'AGENTS.md'];
-    for (const subName of subCandidates) {
-      const subFilePath = path.join(normalizedCwd, subName);
-      if (fs.existsSync(subFilePath)) {
+  if (isDescendant && normalizedCwd !== path.resolve(os.homedir())) {
+    // 从 cwd 向上收集到 root 的前一层，再反转成 root→cwd 的宽泛→具体顺序。
+    const chain: string[] = [];
+    let current = normalizedCwd;
+    while (current !== normalizedRoot) {
+      chain.push(current);
+      const parent = path.dirname(current);
+      if (parent === current) break; // 防御：路径异常时不死循环
+      current = parent;
+    }
+    chain.reverse();
+
+    // 复用 candidates 的四个文件名（含 .local 变体），与官方候选链完全对齐。
+    // 项目根那一层已在上面扫过，这里从真正的中间层开始。
+    for (const dir of chain) {
+      if (dir === normalizedRoot) continue;
+      for (const item of candidates) {
+        const subFilePath = path.join(dir, item.name);
+        if (!fs.existsSync(subFilePath)) continue;
         try {
           const content = fs.readFileSync(subFilePath, 'utf-8');
           if (content.trim().length > 0) {
@@ -286,6 +349,8 @@ export function discoverInstructionFiles(
             result.push({
               path: subFilePath,
               displayPath: relPath,
+              // 中间层与 cwd 层同属「子目录」语义，沿用 subdirectoriesPolicy；
+              // 区别只体现在 displayPath（由宽到窄），不影响各自截断策略。
               category: 'subdirectory',
               content
             });
