@@ -27,6 +27,9 @@ console.log('=== [E2E] Starting dsh-ctxlift isolated full functionality acceptan
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ctxlift-e2e-'));
 const fakeDshHome = path.join(tempDir, '.dsh');
 fs.mkdirSync(fakeDshHome, { recursive: true });
+// 独立的空 agentsHome：保证测试不读真实 ~/.agents，也不与本沙盒的 .dsh 混淆
+const fakeAgentsHome = path.join(tempDir, '.agents');
+fs.mkdirSync(fakeAgentsHome, { recursive: true });
 
 const projectDir = path.join(tempDir, 'sample-project');
 fs.mkdirSync(projectDir, { recursive: true });
@@ -57,7 +60,7 @@ try {
   console.log('✔ [1.2] Global file mode "claude" successfully resolved to CLAUDE.md');
 
   // 1.3 偏好为 both（两者兼收并蓄通过 discoverInstructionFiles 载入）
-  const discoveredBoth = discoverInstructionFiles(projectDir, 'both', fakeDshHome);
+  const discoveredBoth = discoverInstructionFiles(projectDir, 'both', fakeDshHome, fakeAgentsHome);
   const globalItemsBoth = discoveredBoth.filter(i => i.category === 'global');
   assert.equal(globalItemsBoth.length, 2);
   console.log('✔ [1.3] Global file mode "both" successfully resolved both AGENTS.md and CLAUDE.md');
@@ -77,7 +80,7 @@ try {
   fs.writeFileSync(projectAgentsPath, '# Project AGENTS\nProject level team rules.', 'utf-8');
   fs.writeFileSync(nestedAgentsPath, '# Subpkg AGENTS\nSubpkg specific rules.', 'utf-8');
 
-  const files = discoverInstructionFiles(nestedDir, 'claude', fakeDshHome);
+  const files = discoverInstructionFiles(nestedDir, 'claude', fakeDshHome, fakeAgentsHome);
 
   const globalList = files.filter(i => i.category === 'global');
   const projectClaudeList = files.filter(i => i.category === 'project-claude');

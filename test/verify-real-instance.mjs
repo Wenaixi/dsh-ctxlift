@@ -106,7 +106,7 @@ try {
     subdirectoriesPolicy: { mode: 'disabled' }
   });
 
-  const discoveredFiles = discoverInstructionFiles(fakeSubdir, 'agents', fakeHome);
+  const discoveredFiles = discoverInstructionFiles(fakeSubdir, 'agents', fakeHome, fakeHome);
   assert.ok(discoveredFiles.length >= 3, '应搜寻到全局与项目指令');
 
   const rendered = renderGranularInstructionSet(discoveredFiles, testConfig);

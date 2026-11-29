@@ -60,7 +60,7 @@ test('2. discoverInstructionFiles: 偏好为 both 时同时载入两者', () => 
     fs.writeFileSync(path.join(tempHome, 'CLAUDE.md'), '# 全局 CLAUDE\n', 'utf-8');
     fs.writeFileSync(path.join(tempProject, 'CLAUDE.md'), '# 项目根 CLAUDE\n', 'utf-8');
 
-    const discovered = discoverInstructionFiles(tempProject, 'both', tempHome);
+    const discovered = discoverInstructionFiles(tempProject, 'both', tempHome, tempHome);
     assert.equal(discovered.length, 3);
     assert.equal(discovered[0].displayPath, '~/.dsh/AGENTS.md');
     assert.equal(discovered[1].displayPath, '~/.dsh/CLAUDE.md');
