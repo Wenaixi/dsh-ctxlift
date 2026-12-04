@@ -7,6 +7,33 @@
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-04
+
+### Fixed
+
+- **全局指令漏掉 `~/.agents` 根**：官方 `USER_GLOBAL_DIRECTORIES` 有两项
+  （`user-global` 与 `agents-global`），插件只认 dshHome 一项。coordinator 对整个
+  content 做整条替换，于是 `~/.agents/AGENTS.md` 会被静默丢弃。新增
+  `getAgentsHomeDir()`（支持 `$DSH_AGENTS_HOME` 与 `~` 前缀），`discoverInstructionFiles`
+  加第 4 参数 `customAgentsHome`，两个全局根内容相同时去重。
+- **项目指令只扫 cwd 一层**：官方用 `ancestorChain(projectRoot, cwd)` 逐层扫描，
+  插件只扫根目录与 cwd，monorepo 的中间层指令全部丢失；子目录还少了 `.local` 两个
+  候选名。改为从 cwd 向上收集到 root 再反转成「宽泛到具体」顺序。
+- **以 `..` 开头的目录名被误判成非后代**：`startsWith('..')` 会把 `..foo` 这类合法
+  子目录排除在外。改用 `path.relative` 判定，同时修复路径大小写不一致时循环多爬到
+  盘根的问题。
+- **`both` 分支缺 try/catch**：其余四个读取分支都有保护，唯独这个没有。文件存在但
+  不可读（被占用、是目录）时异常会冒泡到 `agent/pre-step`，让该会话每一步都失败。
+- **测试断言字段名写错导致假绿**：`test/files.test.mjs` 用 `f.file` 取字段，实际字段
+  是 `f.path`。`filesAtHome` 为空时 `find` 回调根本不执行、断言空转通过；非空时反而
+  TypeError。「家目录绝不加载 `~/CLAUDE.md`」这条核心安全断言此前从未真正生效。
+- **`saveGlobalContent` 缺 filename 枚举校验**：补齐白名单校验，杜绝路径穿越。
+
+### Tests
+
+- 新增 4 条专项测试：`.agents` 根加载、双根去重、全链逐层扫描、`..foo` 目录判定。
+- 4 处遗留的三参调用补齐第 4 参数，不再隐式读取真实 `~/.agents`。
+
 ## [0.2.6] - 2026-11-25
 
 ### Changed
