@@ -25,14 +25,6 @@ export interface DecisionResult {
     [key: string]: any;
 }
 /**
- * 会话表面是否已存在相同文本的指令消息（去重闸）。
- *
- * 与官方自己用的账本一致（`agent.session.surface.nodes` + `eventAt`）：
- * 命中说明这份渲染已经进过上下文，不必再次替换，天然杜绝每轮重复追加
- * 导致的 token 膨胀；session 重放后 surface 恢复，跨重启同样有效。
- */
-export declare function surfaceAlreadyHas(agent: unknown, text: string): boolean;
-/**
  * 拦截协调器
  */
 export declare class InstructionCoordinator {
