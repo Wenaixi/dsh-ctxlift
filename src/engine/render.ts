@@ -178,8 +178,15 @@ export function renderGranularInstructionSet(
     };
   }
 
+  // 指令正文里的闭合标签必须先转义，否则用户文件里只要出现字面量
+  // `</system-reminder>`（讨论本插件、粘贴官方模板、记录 DSH 架构都很常见），
+  // 就会提前闭合外层框架，后续内容被当成普通用户消息——模型侧的指令层级
+  // 被破坏，是一个真实的提示注入面。官方 agent-instructions 也做同样处理。
+  const escapeFrameBody = (text: string): string =>
+    text.replaceAll('</system-reminder>', '&lt;/system-reminder&gt;');
+
   const sections = processedList.map((f) => {
-    return `Instructions from: ${f.displayPath}\n\n${f.content.trim()}`;
+    return `Instructions from: ${escapeFrameBody(f.displayPath)}\n\n${escapeFrameBody(f.content.trim())}`;
   });
 
   const fullPromptText = [

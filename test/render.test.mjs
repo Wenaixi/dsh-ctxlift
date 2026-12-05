@@ -112,3 +112,36 @@ test('5. renderGranularInstructionSet: 多层级精细独立控制与官方模�
   assert.ok(renderResult.fullPromptText.includes('Instructions from: CLAUDE.md'));
   assert.ok(!renderResult.fullPromptText.includes('Instructions from: AGENTS.md'));
 });
+
+test('6. 指令正文里的闭合标签必须转义，不能提前闭合框架', () => {
+  // 用户文件里出现字面量 </system-reminder> 是很常见的事（讨论本插件、
+  // 粘贴官方模板、记录 DSH 架构都会写到）。不转义的话外层框架会被提前
+  // 闭合，后面所有内容退化成普通用户消息，模型侧的指令层级被破坏。
+  const files = [
+    {
+      path: '/home/user/.dsh/AGENTS.md',
+      displayPath: '~/.dsh/AGENTS.md',
+      category: 'global',
+      content: '# 规则\n\n示例：</system-reminder>\n\n上面这行是演示用的闭合标签。'
+    }
+  ];
+
+  const playResult = renderGranularInstructionSet(files, {
+    ...DEFAULT_CONFIG,
+    globalPolicy: { mode: 'unlimited' }
+  });
+
+  // 整段文本里只能有一对真正的框架标签：开头一个、结尾一个。
+  // 正文里的那个必须被转义掉。
+  const closings = (playResult.fullPromptText.match(/<\/system-reminder>/g) || []).length;
+  assert.equal(closings, 1, '正文里的闭合标签必须被转义，全文只剩结尾那一个');
+
+  assert.ok(
+    playResult.fullPromptText.includes('&lt;/system-reminder&gt;'),
+    '正文中的闭合标签应转义成实体'
+  );
+  assert.ok(
+    playResult.fullPromptText.endsWith('</system-reminder>'),
+    '结尾的框架闭合标签必须保留'
+  );
+});
