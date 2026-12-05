@@ -259,3 +259,47 @@ test('6. InstructionCoordinator: 增量消息不被去重闸误伤（官方原�
     cleanTempDir(tempProject);
   }
 });
+
+test('7. InstructionCoordinator: 表面已含同一原文时仍必须替换为截断文本', async () => {
+  const tempHome = createTempDir('home-surface-dup');
+  const tempProject = createTempDir('proj-surface-dup');
+  try {
+    fs.mkdirSync(path.join(tempProject, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(tempHome, 'AGENTS.md'), '# 全局截断版\n', 'utf-8');
+
+    const coordinator = new InstructionCoordinator(
+      { ...DEFAULT_CONFIG, globalPolicy: { mode: 'unlimited' } },
+      tempHome
+    );
+
+    // 回归场景：会话表面里躺着的就是本轮这条消息的原文。
+    // 旧实现把「原文已在表面」当成跳过条件，于是未截断原文原样进入决策，
+    // 四层截断彻底失效。判定跳过的正确依据只能是「本条已是替换后文本」。
+    const rawText = 'Updated instructions from: CLAUDE.md\n\n官方原文全文很长';
+    const session = {
+      surface: { nodes: [0] },
+      eventAt: () => ({
+        type: 'user/message',
+        data: { source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: rawText }] }
+      })
+    };
+    const res = await coordinator.handlePreStep(
+      { agent: { cwd: tempProject, session }, messages: [{ role: 'user', content: 'hi' }], step: 3 },
+      async () => ({
+        kind: 'enter',
+        messages: [
+          { role: 'user', content: 'hi' },
+          { role: 'user', content: [{ type: 'text', text: rawText }], source: { kind: 'agent-instructions' } }
+        ]
+      })
+    );
+
+    const injected = res.messages.find(m => m?.source?.kind === 'agent-instructions');
+    assert.ok(injected, '指令消息仍然存在');
+    assert.notEqual(injected.content[0].text, rawText, '原文已在表面时也必须被替换');
+    assert.ok(injected.content[0].text.includes('全局截断版'), '应替换为截断文本');
+  } finally {
+    cleanTempDir(tempHome);
+    cleanTempDir(tempProject);
+  }
+});

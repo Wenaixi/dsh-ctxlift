@@ -66,42 +66,6 @@ async function resolveWorkspaceDir(
 }
 
 /**
- * 会话表面是否已存在相同文本的指令消息（去重闸）。
- *
- * 与官方自己用的账本一致（`agent.session.surface.nodes` + `eventAt`）：
- * 命中说明这份渲染已经进过上下文，不必再次替换，天然杜绝每轮重复追加
- * 导致的 token 膨胀；session 重放后 surface 恢复，跨重启同样有效。
- */
-export function surfaceAlreadyHas(agent: unknown, text: string): boolean {
-  if (agent === undefined || agent === null) return false;
-
-  const session = (agent as { session?: any }).session;
-  const surface = session?.surface;
-  const eventAt = session?.eventAt;
-  if (surface?.nodes === undefined || typeof eventAt !== 'function') return false;
-
-  const target = crypto.createHash('sha1').update(text).digest('hex');
-
-  for (const seq of surface.nodes as readonly unknown[]) {
-    let event: any;
-    try {
-      event = eventAt(seq);
-    } catch {
-      continue;
-    }
-    if (event?.type !== 'user/message') continue;
-    if (event.data?.source?.kind !== 'agent-instructions') continue;
-    const contentText = event.data?.content
-      ?.find?.((c: any) => c?.type === 'text')?.text;
-    if (typeof contentText === 'string' && contentText.length > 0 &&
-        crypto.createHash('sha1').update(contentText).digest('hex') === target) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * 拦截协调器
  */
 export class InstructionCoordinator {
@@ -199,13 +163,12 @@ export class InstructionCoordinator {
     const replacementText = rendered.fullPromptText
       || '<system-reminder>\nNo workspace instructions are active.\n</system-reminder>';
 
-    const agent = (payload as { agent?: unknown }).agent;
-
     // 2. 逐条遍历替换 agent-instructions 消息（基线 + delta 全覆盖）
-    //    去重闸按「本条消息」独立判定，而非整轮一次判定：
-    //    - 消息 content 已是 replacementText（已替换过/内容相同）→ 跳过，幂等
-    //    - 消息 content 是官方原文（增量 delta / 未替换基线）→ 替换为截断文本
-    //    这样增量消息不会被「表面已有同文本」误伤而绕过四层截断。
+    //    幂等闸只认「本条消息已是替换后的文本」这一种情况：
+    //    - 消息 content 已是 replacementText → 跳过，重复处理无副作用
+    //    - 其余情况（官方原文 / 增量 delta / 未替换基线）→ 一律替换为截断文本
+    //    不能按「原文是否已出现在会话表面」来决定跳过：原文进过表面恰恰说明
+    //    模型已经看到过未截断内容，本轮若沿用原文就等于四层截断完全失效。
     let changed = false;
     const newMessages = decision.messages.map((m: any) => {
       if (m?.source?.kind !== 'agent-instructions') return m;
@@ -213,7 +176,6 @@ export class InstructionCoordinator {
         ? m.content[0].text
         : undefined;
       if (currentText === replacementText) return m;   // 已替换过 → 幂等跳过
-      if (surfaceAlreadyHas(agent, currentText ?? '')) return m; // 官方原文已在表面 → 跳过
       changed = true;
       return {
         ...m,
