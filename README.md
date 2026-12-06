@@ -3,7 +3,7 @@
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-Plugin-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.2.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D9-F69220)](https://pnpm.io)
 
@@ -33,13 +33,13 @@ Requires the DSH runtime (`npm i -g @deepseek-ai/dsh`). Examples use the `web` p
 
 ```bash
 # Install (automatic HMR reload)
-dsh plugin --profile web add dsh-ctxlift
+dsh plugin --profile <profile> add dsh-ctxlift
 
 # Remove
-dsh plugin --profile web remove dsh-ctxlift
+dsh plugin --profile <profile> remove dsh-ctxlift
 
 # Inspect composed patch tree
-dsh --profile web --dump-config | grep -A2 ctxlift
+dsh --profile <profile> --dump-config | grep -A2 ctxlift
 ```
 
 ## Configuration

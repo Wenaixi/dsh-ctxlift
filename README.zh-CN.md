@@ -3,7 +3,7 @@
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-Plugin-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.2.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D9-F69220)](https://pnpm.io)
 
@@ -32,13 +32,13 @@
 
 ```bash
 # 安装（自动 HMR 热重载）
-dsh plugin --profile web add dsh-ctxlift
+dsh plugin --profile <profile> add dsh-ctxlift
 
 # 卸载
-dsh plugin --profile web remove dsh-ctxlift
+dsh plugin --profile <profile> remove dsh-ctxlift
 
 # 查看装配树
-dsh --profile web --dump-config | grep -A2 ctxlift
+dsh --profile <profile> --dump-config | grep -A2 ctxlift
 ```
 
 ## 配置
