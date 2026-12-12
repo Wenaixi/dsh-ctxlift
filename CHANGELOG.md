@@ -7,6 +7,41 @@
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-12
+
+### Fixed
+
+- **`source.changes` 缺失会导致截断静默失效**：官方 `dsh-agent-instructions@0.3.0-alpha.1`
+  的判定是 `"changes" in source && Array.isArray(source.changes)`。上游消息若不带 `changes`，
+  本插件替换 `content` 后官方状态机认不出这条消息，会重铺基线并把截断内容覆盖回原文。
+  现在替换消息时保留 `source` 其余字段（`baseline` / `baselineIdentity` 不动），
+  只把 `changes` 兜底为空数组。
+- **实机验收断言停留在已删除的旧行为**：`verify-real-instance` 3.2 仍在断言合成的
+  `baseline: true` 消息，而该行为已在 `13a5afd` 中被有意移除。按现行契约校正为
+  「无官方消息时原样返回，注入通道归官方，不制造竞争消息」。
+
+### Changed
+
+- **`engines.dsh` 上界由 `<0.3.0-0` 改为 `<0.3.0`**：宿主闸门是
+  `semver.satisfies(v, range, { includePrerelease: true })`，预发布比较里 `0.3.0-0`
+  小于 `0.3.0-alpha.1`，写成 `-0` 会把当前宿主判为不兼容、整包被静默跳过。
+  `<0.3.0` 放行 0.3.0 的整条预发布线（alpha、rc），在正式版前停住。
+- **依赖对齐 DSH 0.3.0-alpha.1**：devDeps 升到 cordis `~4.2.0-alpha.4`、
+  `dsh-typert-protocol` `0.3.0-alpha.1`、schemastery `~3.20.0-alpha.4`；peer 同步到
+  `^4.2.0-alpha.4` / `^3.20.0-alpha.4`。`dsh-typert-protocol` 的 peer 下界保留
+  `>=0.2.2-rc.1`，与 `engines.dsh` 下界同代——`verify-engine` 门禁按 major.minor.patch
+  判同代，抬高会自相矛盾。
+- **README 徽章归约修正**：排他上界不再一律减一，`<0.3.0` 归约为 `0.3.x`；
+  只有带 `-0` 后缀的旧写法才退回上一系列。
+
+### Docs
+
+- **文档去掉精确测试计数**：用例数每次新增都会漂移，写进文档必然变成过时假信息。
+  README、README.zh-CN、CONTRIBUTING、docs/compatibility.md 全部改为定性表述
+  （单元测试全绿、隔离环境验收通过、实机验收通过），命令本身保留。
+- **兼容性声明回归同值**：`docs/compatibility.md` 的 `engines.dsh` 文本与 `package.json`
+  完全一致；README 兼容性一栏此前落后两代（`>=0.2.0-rc.1 <=0.2.1`），已更正。
+
 ## [0.2.9] - 2026-12-06
 
 ### Changed
