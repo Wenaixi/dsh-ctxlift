@@ -172,7 +172,12 @@ try {
   assert.ok(Array.isArray(replacedMsg.source.changes), 'changes 字段必须严格兜底为数组');
   console.log('✔ [3.1] Official agent-instructions message replaced in-place with changes array guard');
 
-  // 3.2 官方消息缺失时自主注入
+  // 3.2 无官方指令消息时原样返回，不自主投递（注入通道归官方）
+  //
+  // 历史：早期实现会在此时合成一条 baseline:true 的消息。13a5afd（对齐 0.2.2-rc.1）
+  // 删掉了这条路径——官方按 baselineIdentity 判定基线有效性，合成消息会被判为
+  // 过期基线并与官方竞争同一槽位，表现为指令重复或反复横跳。现行契约是
+  // 「注入通道归官方，ctxlift 只接管官方消息」，因此本断言按现行行为校正。
   const cleanPayload = {
     agent: { cwd: fakeProject },
     messages: [{ role: 'user', content: '用户单独消息' }],
@@ -181,11 +186,14 @@ try {
   const decisionB = await coordinator.handlePreStep(cleanPayload, async () => ({
     messages: cleanPayload.messages
   }));
-  const syntheticMsg = decisionB.messages.find(m => m?.source?.kind === 'agent-instructions');
-  assert.ok(syntheticMsg);
-  assert.equal(syntheticMsg.source.baselineIdentity, 'granular-instructions-guard');
-  assert.ok(Array.isArray(syntheticMsg.source.changes));
-  console.log('✔ [3.2] Synthetic instructions message autonomously constructed & injected');
+  assert.equal(
+    decisionB.messages.filter((m) => m?.source?.kind === 'agent-instructions').length,
+    0,
+    '无官方指令消息时不得自主投递'
+  );
+  assert.equal(decisionB.messages.length, cleanPayload.messages.length, '消息条数不变');
+  assert.equal(decisionB.messages[0].content, '用户单独消息', '既有消息原样保留');
+  console.log('✔ [3.2] Missing official message returns decision unchanged (no self-injection)');
 
   // -------------------------------------------------------------------------
   // 4. 验证本次架构重构核心特性

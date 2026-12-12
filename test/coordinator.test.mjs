@@ -294,3 +294,53 @@ test('7. InstructionCoordinator: 表面已含同一原文时仍必须替换为�
     cleanTempDir(tempProject);
   }
 });
+
+test('8. InstructionCoordinator: source 缺 changes 时必须补成数组（官方 isAgentInstructionsSource 契约）', async () => {
+  // 官方 dsh-agent-instructions 的 isAgentInstructionsSource 判定为
+  // `"changes" in source && Array.isArray(source.changes)`。上游消息若缺 changes，
+  // 本插件替换 content 后若不补，官方状态机认不出这条消息，会重新铺基线并把
+  // 截断内容覆盖回原文 —— 截断静默失效。这条断言锁住该兜底。
+  const tempHome = createTempDir('home-changes-guard');
+  const tempProject = createTempDir('proj-changes-guard');
+  try {
+    fs.mkdirSync(path.join(tempProject, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(tempHome, 'AGENTS.md'), '# 全局指令\n', 'utf-8');
+
+    const coordinator = new InstructionCoordinator(
+      { ...DEFAULT_CONFIG, globalPolicy: { mode: 'unlimited' } },
+      tempHome
+    );
+
+    // 上游消息的 source 只有 kind：既无 changes，也无 baseline
+    const res = await coordinator.handlePreStep(
+      { agent: { cwd: tempProject }, messages: [], step: 1 },
+      async () => ({
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: '官方原文' }], source: { kind: 'agent-instructions' } }
+        ]
+      })
+    );
+
+    const msg = res.messages.find(m => m?.source?.kind === 'agent-instructions');
+    assert.ok(msg, '应保留 agent-instructions 消息');
+    assert.notEqual(msg.content[0].text, '官方原文', 'content 应被替换');
+    assert.ok(Array.isArray(msg.source.changes), 'changes 必须兜底为数组');
+    assert.deepEqual(msg.source.changes, [], '缺失时兜底为空数组，不得伪造内容');
+
+    // 已有 changes 时必须原样保留，不能被兜底覆盖
+    const realChanges = [{ action: 'set', scope: 'user-global', path: 'AGENTS.md', digest: 'd1' }];
+    const res2 = await coordinator.handlePreStep(
+      { agent: { cwd: tempProject }, messages: [], step: 2 },
+      async () => ({
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: '官方原文' }], source: { kind: 'agent-instructions', changes: realChanges } }
+        ]
+      })
+    );
+    const msg2 = res2.messages.find(m => m?.source?.kind === 'agent-instructions');
+    assert.deepEqual(msg2.source.changes, realChanges, '已有 changes 必须原样保留');
+  } finally {
+    cleanTempDir(tempHome);
+    cleanTempDir(tempProject);
+  }
+});
