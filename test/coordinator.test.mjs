@@ -231,14 +231,10 @@ test('6. InstructionCoordinator: 增量消息不被去重闸误伤（官方原�
       tempHome
     );
 
-    // 场景：表面已有截断文本，但本轮消息是官方增量（带原文全文）
-    const session = {
-      surface: { nodes: [0] },
-      eventAt: () => ({
-        type: 'user/message',
-        data: { source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: '<system-reminder>\nInstructions from: ~/.dsh/AGENTS.md\n\n# 全局截断版\n</system-reminder>' }] }
-      })
-    };
+    // 场景：本轮消息是官方增量（带原文全文），必须被替换为截断文本。
+    // coordinator 全文只读 agent.session，从不读 surface.nodes / eventAt：旧版挂在这里的
+    // surface 与 eventAt 是死参数，看着像「锁住了表面已在该场景」，实际没喂进任何判定。
+    const session = { id: 'delta-session' };
     const res = await coordinator.handlePreStep(
       { agent: { cwd: tempProject, session }, messages: [{ role: 'user', content: 'hi' }], step: 2 },
       async () => ({
@@ -276,13 +272,8 @@ test('7. InstructionCoordinator: 表面已含同一原文时仍必须替换为�
     // 旧实现把「原文已在表面」当成跳过条件，于是未截断原文原样进入决策，
     // 四层截断彻底失效。判定跳过的正确依据只能是「本条已是替换后文本」。
     const rawText = 'Updated instructions from: CLAUDE.md\n\n官方原文全文很长';
-    const session = {
-      surface: { nodes: [0] },
-      eventAt: () => ({
-        type: 'user/message',
-        data: { source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: rawText }] }
-      })
-    };
+    // 同上：只有 agent.session 进入判定，surface / eventAt 是死参数，已删。
+    const session = { id: 'surface-dup-session' };
     const res = await coordinator.handlePreStep(
       { agent: { cwd: tempProject, session }, messages: [{ role: 'user', content: 'hi' }], step: 3 },
       async () => ({

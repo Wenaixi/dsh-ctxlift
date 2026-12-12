@@ -3,7 +3,7 @@
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.4-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.3.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D9-F69220)](https://pnpm.io)
 
@@ -94,15 +94,15 @@ locale/                zh.json / en.json
 pnpm install          # 安装 dev + peer 依赖
 pnpm typecheck        # tsc --noEmit
 pnpm build            # tsc 输出 lib/，scripts/build-client.mjs 生成 lib/client.js
-pnpm test             # node --test test/*.test.mjs（21 项单测，含图标规范测试）
-pnpm test:e2e         # 隔离环境全功能验收（6 大区 10 项指标）
-node test/verify-real-instance.mjs   # 实机验收套件（5 大域 12 项断言）
+pnpm test             # node --test test/*.test.mjs（单元测试全绿，含图标规范与接线测试）
+pnpm test:e2e         # 隔离环境全功能验收（6 大功能区）
+node test/verify-real-instance.mjs   # 实机验收套件（5 大功能域）
 ```
 
 ## 兼容性
 
 - Node >= 20
-- DSH 运行时 `>=0.2.0-rc.1 <=0.2.1`
+- DSH 运行时 `>=0.2.2-rc.1 <0.3.0`
 - pnpm >= 9（lockfile v9）
 
 ## 许可证

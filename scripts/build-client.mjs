@@ -441,7 +441,12 @@ const content = `window.__ModuleLoader__.load({
         setNote(null);
         props.saveGlobal(info.activeFilename, draft).then(function (ok) {
           setBusy(false);
-          setNote(ok ? t("editor.saved") : t("editor.error", { msg: "save failed" }));
+          if (!ok) { setNote(t("editor.error", { msg: "save failed" })); return; }
+          // 保存成功不等于引擎已生效：若这一份文件当前不在引擎的注入清单里，
+          // 必须把「写进去了但引擎没加载」明说，否则用户以为改完就生效。
+          setNote(activeForEngine === false
+            ? t("editor.savedNotInjected", { file: activeFilename })
+            : t("editor.saved"));
         }).catch(function (err) {
           setBusy(false);
           setNote(t("editor.error", { msg: err && err.message ? err.message : String(err) }));
@@ -464,6 +469,12 @@ const content = `window.__ModuleLoader__.load({
 
       var activeFilename = info && typeof info.activeFilename === "string" ? info.activeFilename : "AGENTS.md";
       var sizeBytes = info && typeof info.sizeBytes === "number" ? info.sizeBytes : 0;
+      // 引擎的全局加载口径由宿主侧唯一出口判定，前端只负责如实展示，不自己反推
+      var injectedFilenames = info && Array.isArray(info.injectedFilenames) ? info.injectedFilenames : [];
+      var activeForEngine = info && typeof info.activeForEngine === "boolean"
+        ? info.activeForEngine
+        : (injectedFilenames.indexOf(activeFilename) !== -1);
+      var injectedCount = injectedFilenames.length;
 
       return e(
         "div",
@@ -532,8 +543,14 @@ const content = `window.__ModuleLoader__.load({
               "div",
               { style: { display: "flex", alignItems: "center", gap: "8px" } },
               e("span", { style: L.title }, t("editor.title")),
-              e("button", { type: "button", disabled: busy, style: L.select, onClick: function () { switchFile("AGENTS.md"); } }, "AGENTS.md"),
-              e("button", { type: "button", disabled: busy, style: L.select, onClick: function () { switchFile("CLAUDE.md"); } }, "CLAUDE.md")
+              e("button", { type: "button", disabled: busy, style: L.select, onClick: function () { switchFile("AGENTS.md"); } },
+                "AGENTS.md",
+                injectedFilenames.indexOf("AGENTS.md") === -1 ? t("editor.notInjected") : null),
+              e("button", { type: "button", disabled: busy, style: L.select, onClick: function () { switchFile("CLAUDE.md"); } },
+                "CLAUDE.md",
+                injectedFilenames.indexOf("CLAUDE.md") === -1 ? t("editor.notInjected") : null),
+              // both 偏好下引擎注入两份，一次只能展开一份，这里如实报份数
+              injectedCount > 1 ? e("span", { style: L.hint }, t("editor.engineInjecting", { n: injectedCount })) : null
             ),
             e(
               "div",
@@ -551,6 +568,9 @@ const content = `window.__ModuleLoader__.load({
             onChange: function (event) { setDraft(event.target.value); }
           }),
           note !== null ? e("p", { style: L.hint }, note) : null,
+          activeForEngine === false
+            ? e("p", { style: L.warn }, t("editor.notActiveForEngine", { file: activeFilename }))
+            : null,
           !writable && snapshot.status === "ready" ? e("p", { style: L.warn }, t("state.readOnly")) : null
         )
       );

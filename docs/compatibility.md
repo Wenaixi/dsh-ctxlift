@@ -14,7 +14,13 @@ DSH 宿主用 `@deepseek-ai/dsh-app-boot` 的 `evaluatePluginCompatibility` 判�
 - `@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 这类前缀不符的 peer **完全不参与判定**；
 - 缺 `engines.dsh` 不等于「被放行」，而是换成 peer 口径——若 peer 里写的是 `"*"` 这种恒真值，等于零校验。
 
-本插件声明 `engines.dsh: ">=0.2.2-rc.1"`，因此判定只看这一条，与 peer 无关。
+本插件声明 `engines.dsh: ">=0.2.2-rc.1 <0.3.0"`，因此判定只看这一条，与 peer 无关。
+
+上界必须留成 `<0.3.0`。它放行 0.3.0 的全部预发布（alpha、rc），在 0.3.0 正式版前停住。
+曾被写成两种更窄的形态，都会让宿主静默跳过本插件（不报错、不崩溃，只是面板和编辑器一起消失）：
+
+- `<=0.2.3-alpha.4`（当时正在跑的版本）：实测 `semver.satisfies('0.2.3-alpha.5', range, { includePrerelease: true }) === false`；
+- `<0.3.0-0`：预发布比较里 `0.3.0-0` 小于 `0.3.0-alpha.1`，实测 `semver.satisfies('0.3.0-alpha.1', range, { includePrerelease: true }) === false`。
 
 预发布版本必须用 `semver.satisfies(range, { includePrerelease: true })` 才判得对。
 
@@ -41,8 +47,8 @@ getDshRuntimeVersion() → new URL('../package.json', import.meta.url)
 
 ## 四、升级宿主后的核验清单
 
-1. `npm run test:e2e` —— 隔离实例全功能验收（6 大功能域 / 10 条判据）
-2. `npm test` —— 32 项单测（含构造契约回归）
+1. `npm run test:e2e` —— 隔离环境全功能验收（6 大功能域）
+2. `npm test` —— 单元测试全绿（含构造契约、接线、编辑器/引擎一致性回归）
 3. 真启动 web profile，确认无 `skipping profile bundle` / `disabling profile plugin`
 4. 打开设置面板，确认全局文件编辑器可读写（这一步验的是 RPC 与 remote 链路）
 

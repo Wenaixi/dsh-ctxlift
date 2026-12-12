@@ -16,8 +16,26 @@ export interface SwitchGlobalPayload {
     target: 'AGENTS.md' | 'CLAUDE.md';
 }
 export type SaveGlobalResult = SaveGlobalFileResult;
-export interface SwitchGlobalResult extends GlobalFileResolution {
+/**
+ * 编辑器侧同时需要「引擎此刻的全局加载口径」。
+ *
+ * 修复前 switchGlobalFilename 按 target 反推 preference，等于自己编一个结论：
+ * 用户点 CLAUDE.md 页签就断言偏好是 claude，而引擎实际按用户配置（默认 auto）
+ * 只注入 AGENTS.md，界面照样提示「已保存」。这里把引擎的结论一并带回来，
+ * 让界面能如实标注「这一页签当前未被引擎加载」。
+ *
+ * 只加字段、不改 typeSymbol：typeSymbol 变更会触发网关的严格 codec 校验。
+ */
+export interface GlobalInjectionInfo {
+    /** 引擎此刻在 ~/.dsh 下实际注入的全局文件名，顺序即注入顺序。 */
+    injectedFilenames: Array<'AGENTS.md' | 'CLAUDE.md'>;
+}
+export interface SwitchGlobalResult extends GlobalFileResolution, GlobalInjectionInfo {
     ok: boolean;
+    /** 当前页签这份文件是否真的进了引擎的全局注入（偏好 + 实际存在性共同判定）。 */
+    activeForEngine: boolean;
+}
+export interface GlobalInfoResult extends GlobalFileResolution, GlobalInjectionInfo {
 }
 /**
  * 服务构造选项。
@@ -43,7 +61,7 @@ export declare class InstructionsGuardService extends TypertRemoteService {
     /**
      * 读取全局指令文件元数据与内容
      */
-    getGlobalInfo(): Promise<GlobalFileResolution>;
+    getGlobalInfo(): Promise<GlobalInfoResult>;
     /**
      * 原子保存全局指令文件
      * 先写临时文件再 rename，杜绝写入中途失败留下半截文件

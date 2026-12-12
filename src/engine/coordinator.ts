@@ -3,7 +3,8 @@
  */
 
 import crypto from 'node:crypto';
-import { discoverInstructionFiles } from './files.js';
+import fs from 'node:fs';
+import { clearInstructionFileCache, discoverInstructionFiles } from './files.js';
 import { renderGranularInstructionSet, type RenderResult } from './render.js';
 import type { GranularInstructionsConfig } from '../config.js';
 
@@ -42,12 +43,23 @@ async function resolveWorkspaceDir(
 ): Promise<string> {
   const agent = payload?.agent;
   if (workingDirectory !== undefined && agent !== undefined) {
+    const session = (agent as { session?: any }).session;
     try {
+      // get 优先：宿主自己每 step 就 ensure 两次（dsh-agent-instructions 与
+      // dsh-working-directory 各一次），这里再 ensure 就是第三次。目录已就绪时直接取
+      // get 的结果，省一次 stat + resolve。
+      if (typeof workingDirectory.get === 'function' && session !== undefined) {
+        const current = workingDirectory.get(session);
+        // get 可能返回一个已被删除的旧路径——ensure 的「目录消失自动恢复」正是为此存在。
+        // 所以只接受真实存在的目录，否则落 ensure 兜底：拿失效路径继续读文件会让所有
+        // existsSync 全 false，指令静默消失。
+        if (typeof current === 'string' && current.length > 0 && fs.existsSync(current)) return current;
+      }
+      // get 为空（目录尚未建立）才用 ensure 兜底
       if (typeof workingDirectory.ensure === 'function') {
         const ensured = await workingDirectory.ensure(agent, payload?.signal);
         if (typeof ensured === 'string' && ensured.length > 0) return ensured;
       }
-      const session = (agent as { session?: any }).session;
       if (typeof workingDirectory.get === 'function' && session !== undefined) {
         const current = workingDirectory.get(session);
         if (typeof current === 'string' && current.length > 0) return current;
@@ -84,6 +96,7 @@ export class InstructionCoordinator {
   updateConfig(newConfig: GranularInstructionsConfig): void {
     this.config = newConfig;
     this.cachedRenderResult = undefined;
+    clearInstructionFileCache();
   }
 
   /**
@@ -91,6 +104,9 @@ export class InstructionCoordinator {
    */
   invalidateCache(): void {
     this.cachedRenderResult = undefined;
+    // 外部已声明「文件被动过」，stat 门缓存同样不可再信任，否则 mtime/size 恰好
+    // 没变的改写会被旧的读取结果掩盖。
+    clearInstructionFileCache();
   }
 
   /**

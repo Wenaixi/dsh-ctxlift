@@ -9,6 +9,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { Context } from '@deepseek-ai/cordis';
 import type { GlobalFilePreference } from './config.js';
 import {
+  engineInjectedGlobalFilenames,
   getDshHomeDir,
   resolveGlobalInstructionFile,
   saveGlobalInstructionFile,
@@ -27,9 +28,28 @@ export interface SwitchGlobalPayload {
 
 export type SaveGlobalResult = SaveGlobalFileResult;
 
-export interface SwitchGlobalResult extends GlobalFileResolution {
-  ok: boolean;
+/**
+ * 编辑器侧同时需要「引擎此刻的全局加载口径」。
+ *
+ * 修复前 switchGlobalFilename 按 target 反推 preference，等于自己编一个结论：
+ * 用户点 CLAUDE.md 页签就断言偏好是 claude，而引擎实际按用户配置（默认 auto）
+ * 只注入 AGENTS.md，界面照样提示「已保存」。这里把引擎的结论一并带回来，
+ * 让界面能如实标注「这一页签当前未被引擎加载」。
+ *
+ * 只加字段、不改 typeSymbol：typeSymbol 变更会触发网关的严格 codec 校验。
+ */
+export interface GlobalInjectionInfo {
+  /** 引擎此刻在 ~/.dsh 下实际注入的全局文件名，顺序即注入顺序。 */
+  injectedFilenames: Array<'AGENTS.md' | 'CLAUDE.md'>;
 }
+
+export interface SwitchGlobalResult extends GlobalFileResolution, GlobalInjectionInfo {
+  ok: boolean;
+  /** 当前页签这份文件是否真的进了引擎的全局注入（偏好 + 实际存在性共同判定）。 */
+  activeForEngine: boolean;
+}
+
+export interface GlobalInfoResult extends GlobalFileResolution, GlobalInjectionInfo {}
 
 /**
  * 服务构造选项。
@@ -73,11 +93,17 @@ export class InstructionsGuardService extends TypertRemoteService {
    * 读取全局指令文件元数据与内容
    */
   @Remote('getGlobalInfo')
-  async getGlobalInfo(): Promise<GlobalFileResolution> {
+  async getGlobalInfo(): Promise<GlobalInfoResult> {
     const dshHome = this.customDshHome ?? getDshHomeDir();
     // 必须使用用户的 globalPreference：硬编码 'auto' 会让编辑器显示的文件
     // 与引擎实际加载的不一致（偏好 claude 但两份都在时，auto 选 AGENTS.md）
-    return resolveGlobalInstructionFile(this.getPreference(), dshHome);
+    const preference = this.getPreference();
+    return {
+      ...resolveGlobalInstructionFile(preference, dshHome),
+      // S1-2：both 偏好下引擎注入两份，而编辑器一次只能展开一份。
+      // 把份数如实报给界面，用户才知道「还有另一份正在生效」。
+      injectedFilenames: engineInjectedGlobalFilenames(preference, dshHome)
+    };
   }
 
   /**
@@ -112,8 +138,18 @@ export class InstructionsGuardService extends TypertRemoteService {
       throw new Error('switchGlobalFilename requires a "target" of "AGENTS.md" or "CLAUDE.md"');
     }
     const dshHome = this.customDshHome ?? getDshHomeDir();
-    const preference =
+    // 展示用偏好仍然由页签决定（编辑器要能独立读写任意一份，这是本插件的卖点）；
+    // 但「引擎加载了没有」必须问引擎的真实口径，不能靠页签反推。
+    const viewPreference =
       payload.target === 'CLAUDE.md' ? 'claude' : 'agents';
-    return { ok: true, ...resolveGlobalInstructionFile(preference, dshHome) };
+    const enginePreference = this.getPreference();
+    const resolution = resolveGlobalInstructionFile(viewPreference, dshHome);
+    const injectedFilenames = engineInjectedGlobalFilenames(enginePreference, dshHome);
+    return {
+      ok: true,
+      ...resolution,
+      injectedFilenames,
+      activeForEngine: resolution.exists && injectedFilenames.includes(resolution.activeFilename)
+    };
   }
 }

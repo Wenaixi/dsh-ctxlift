@@ -3,7 +3,7 @@
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-0.2.3--alpha.4-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.3.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D9-F69220)](https://pnpm.io)
 
@@ -96,15 +96,15 @@ Key contracts (verified against DSH source):
 pnpm install          # installs dev + peer dependencies
 pnpm typecheck        # tsc --noEmit
 pnpm build            # tsc into lib/, scripts/build-client.mjs generates lib/client.js
-pnpm test             # node --test test/*.test.mjs (21 unit tests, including icon contract)
-pnpm test:e2e         # isolated full-function acceptance (6 areas, 10 criteria)
-node test/verify-real-instance.mjs   # real-instance suite (5 domains, 12 assertions)
+pnpm test             # node --test test/*.test.mjs (52 unit tests, including icon + wiring contracts)
+pnpm test:e2e         # isolated full-function acceptance (6 areas)
+node test/verify-real-instance.mjs   # real-instance suite (5 domains)
 ```
 
 ## Compatibility
 
 - Node >= 20
-- DSH runtime `>=0.2.0-rc.1 <=0.2.1`
+- DSH runtime `>=0.2.2-rc.1 <0.3.0`
 - pnpm >= 9 (lockfile v9)
 
 ## License
