@@ -191,8 +191,12 @@ test('S3-4 tools/result 使缓存失效：编辑文件后下一步必须看到�
     toolsResult({ name: 'write' }, { ok: true });
     assert.ok((await run()).includes('第二版'), 'tools/result 后必须看到新内容');
 
+    // 第三版刻意写成与第二版不同长度：stat 门用 (mtimeMs, size) 双等判「未变」。
+    // 只靠 mtime 推进在 CI 的 Linux 文件系统上不可靠——utimesSync 设的时间可能
+    // 被截断到与上一次写入相同的精度，于是双等命中、缓存复用旧内容。让 size 也
+    // 变化，判定就与时间精度无关，这正是该门要守的语义。
     // 非编辑类工具不该触发（读文件不改变文件）
-    fs.writeFileSync(globalPath, '# 第三版\n', 'utf-8');
+    fs.writeFileSync(globalPath, '# 第三版（内容更长，size 必须变化）\n', 'utf-8');
     const future2 = new Date(fs.statSync(globalPath).mtimeMs + 2000);
     fs.utimesSync(globalPath, future2, future2);
     toolsResult({ name: 'read' }, { ok: true });
