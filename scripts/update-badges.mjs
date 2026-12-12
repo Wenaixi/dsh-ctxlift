@@ -10,7 +10,9 @@
 //   node scripts/update-badges.mjs --check   # 只检查，不一致时退出码 1
 //
 // 提取规则：把 `>=A <B` 的上限 B 归约成主次版本 `X.Y.x`。
-// 例如 `<0.3.0-0` -> `0.2.x`（表示「0.2 系列」）。
+// 例如 `<0.3.0` -> `0.3.x`（上界自身参与判定，0.3 的预发布算最高支持代）。
+// 带 `-0` 的排他上界会把该版全部预发布排除在外，这时才退回上一代：
+// `<0.3.0-0` -> `0.2.x`。
 // 没有上限时如实显示 `>=A`，而不是假装有上限。
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -23,8 +25,10 @@ const root = dirname(fileURLToPath(import.meta.url)) + '/..';
  *
  * 三种形态，按优先级：
  *   1. 闭区间上限 `<=X`：X 就是「支持的最高版本」，原样显示。这是首选写法——
- *      它把「实测到哪一版为止」说得最清楚，而 `<0.3.0-0` 这种只看主次版本。
- *   2. 开区间上限 `<X.Y.Z`：归约成该系列，`<0.3.0-0` -> `0.2.x`。
+ *      它把「实测到哪一版为止」说得最清楚，而 `<0.3.0` 这种只看主次版本。
+ *   2. 开区间上限 `<X.Y.Z`：归约成该系列。
+ *      - 不带预发布段（`<0.3.0`）：上界自身参与判定，0.3.0 的预发布可装，所以是 `0.3.x`；
+ *      - 带预发布段（`<0.3.0-0`）：该版全部预发布被排除，最高支持代是上一代，即 `0.2.x`。
  *   3. 无上限：如实写明从哪个版本起，`>=0.2.2-rc.1` -> `0.2.2-rc.1+`。
  */
 export function badgeText(enginesDsh) {
@@ -32,12 +36,14 @@ export function badgeText(enginesDsh) {
   // 1. `<=0.2.3-alpha.4` 这类闭区间：直接就是最能说明问题的那个版本号
   const inclusive = enginesDsh.match(/<=\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/);
   if (inclusive) return inclusive[1];
-  // 2. 取排他上限：`<0.3.0-0` 这类
-  const upper = enginesDsh.match(/<(\d+)\.(\d+)\./);
+  // 2. 取排他上限：`<0.3.0` / `<0.3.0-0`
+  const upper = enginesDsh.match(/<(\d+)\.(\d+)\.\d+(-[0-9A-Za-z.-]+)?/);
   if (upper) {
     const major = Number(upper[1]);
     const minor = Number(upper[2]);
-    // `<0.3.0-0` 表示「小于 0.3」，即 0.2 系列
+    // 上界本身可装：它的那一代就是最高支持代
+    if (!upper[3]) return `${major}.${minor}.x`;
+    // `-0` 排除了该版全部预发布，最高支持代退回上一代
     const shownMinor = minor > 0 ? minor - 1 : 0;
     return `${major}.${shownMinor}.x`;
   }
