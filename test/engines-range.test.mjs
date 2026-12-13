@@ -12,7 +12,7 @@ import { badgeText } from '../scripts/update-badges.mjs';
  * （dsh-app-boot/lib/index.js），所以本测试也必须在同一参数下判定，否则会得出假阴性。
  *
  * 正确的上界是 `<0.3.0`：
- *   - 放行 0.3.0-alpha.1 及后续 0.3.0 预发布（宿主唯一的 0.3.0 阿尔法就是这一代）
+ *   - 放行 0.3.0 的全部预发布（alpha、rc），包括当前基线 0.3.0-rc.1
  *   - 在 0.3.0 正式版与 0.3.1 之前停住
  *
  * 旧的 `<0.3.0-0` 会把 0.3.0-alpha.1 判为不兼容 —— 因为它排除了 0.3.0 的全部预发布。
@@ -136,11 +136,12 @@ test('engines.dsh 声明为 >=0.2.2-rc.1 <0.3.0，且不再使用 <0.3.0-0', () 
   assert.deepEqual(pinned, [], '不允许出现钉死具体版本的上界: ' + JSON.stringify(pinned));
 });
 
-test('0.3.0-alpha.1 必须判为兼容（宿主当前唯一的 0.3.0 阿尔法）', () => {
+test('0.3.0-alpha.1 必须判为兼容（0.3.0 预发布线的起点）', () => {
   const range = readRange();
   assert.equal(satisfies('0.3.0-alpha.1', range), true, '0.3.0-alpha.1 必须通过: ' + range);
   // 同代后续预发布也应放行，否则宿主的下一版又会静默跳过本插件
   assert.equal(satisfies('0.3.0-alpha.2', range), true, '0.3.0-alpha.2 必须通过: ' + range);
+  assert.equal(satisfies('0.3.0-rc.1', range), true, '0.3.0-rc.1 必须通过: ' + range);
   assert.equal(satisfies('0.2.3-alpha.4', range), true, '0.2.3-alpha.4 必须通过: ' + range);
 });
 

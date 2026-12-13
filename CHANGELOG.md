@@ -7,6 +7,29 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **依赖对齐 DSH 0.3.0-rc.1**：devDependencies 升到 cordis `~4.2.0`（正式版）、
+  schemastery `~3.20.0`（正式版）、`dsh-typert-protocol` `0.3.0-rc.1`；
+  peerDependencies 同步为 `^4.2.0` / `^3.20.0`。`dsh-typert-protocol` 的 peer 下界保留
+  `>=0.2.2-rc.1`，与 `engines.dsh` 下界同代，避免两处声明自相矛盾。
+- **`engines.dsh` 上界保持 `<0.3.0`，不做改动**：宿主判定是
+  `semver.satisfies(v, range, { includePrerelease: true })`，`<0.3.0` 已放行整条 0.3.0
+  预发布线（alpha、rc）并在正式版 `0.3.0` 前停住。实测 `0.3.0-rc.1` 判为 ACCEPT。
+
+### Verified
+
+- **cordis 4.2.0-alpha.4 → 4.2.0 无破坏**：两版 `lib/` 全部文件逐字节相同，仅
+  `package.json` 的版本号与 `cordis-plugin-include` / `cordis-plugin-loader` /
+  `cosmokit` 依赖范围从 alpha 线切到正式线。本插件用到的 `ctx.effect`、`ctx.get`、
+  `ctx.on`（含 `prepend`）、`ctx.emit`、`ctx.plugin(Class, config)`、服务注册语义均未变；
+  `ctx.root` 仍是 `Symbol.for("cordis.root")` 符号属性（本插件不读 root）。
+- **schemastery 3.20.0-alpha.4 → 3.20.0、dsh-typert-protocol 0.3.0-alpha.1 → 0.3.0-rc.1
+  同为仅版本号差异**，`lib/` 与类型声明确认逐字节相同。
+- **官方升级指南**：从 `0.3.0-alpha.1` 起的唯一破坏项是
+  `@deepseek-ai/dsh-client-ui-rewind` 移除（含 `ctx.rewind` 服务与 `rewind` Remote）。
+  本插件全仓无 `rewind` 引用，不受影响。
+
 ## [0.2.10] - 2026-12-12
 
 ### Fixed
