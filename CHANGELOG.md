@@ -9,6 +9,14 @@
 
 ### Changed
 
+- **客户端 React 声明对齐宿主的 React 19 模块表**：`peerDependencies.react` 由 `^18.2.0`
+  改为 `^19.3.1`，`devDependencies` 补上 `react` `^19.3.1`（此前缺失，实装的是被旧 peer
+  拉进来的 `react@18.3.1`）并把 `@types/react` 归到 `~19.3`。DSH 0.3.0-rc.1 的
+  `@deepseek-ai/dsh-client-ui-react` 用 `lib/client.js` 的 `provides` 把 `react` 映射到
+  自带的 `client.react.js`（内含 `19.3.1` 与 `useActionState` / `useOptimistic` 等 React 19
+  API），页面里 `require("react")` 拿到的就是这一份；本插件 `lib/client.js` 正是
+  `require("react")`，声明停在 18 线会形成「类型 19、运行时 18」的错代，而宿主已明确不再
+  支持 React 18（官方指南 `docs/upgrade-guide/v0.2.3-alpha.2/react-19-client-runtime/`）。
 - **依赖对齐 DSH 0.3.0-rc.1**：devDependencies 升到 cordis `~4.2.0`（正式版）、
   schemastery `~3.20.0`（正式版）、`dsh-typert-protocol` `0.3.0-rc.1`；
   peerDependencies 同步为 `^4.2.0` / `^3.20.0`。`dsh-typert-protocol` 的 peer 下界保留
@@ -16,6 +24,13 @@
 - **`engines.dsh` 上界保持 `<0.3.0`，不做改动**：宿主判定是
   `semver.satisfies(v, range, { includePrerelease: true })`，`<0.3.0` 已放行整条 0.3.0
   预发布线（alpha、rc）并在正式版 `0.3.0` 前停住。实测 `0.3.0-rc.1` 判为 ACCEPT。
+
+### Added
+
+- **React 版本线门禁**（`test/engines-range.test.mjs`）：断言 `peerDependencies.react`、
+  `devDependencies.react` 必须同为 `^19.3.1`、`@types/react` 必须为 `~19.3`，并确认
+  `lib/client.js` 确实从宿主模块表 `require("react")`。可失败检验：把三处改回 18 线，
+  该用例立即以 `actual '^18.2.0' / expected '^19.3.1'` 报红。
 
 ### Verified
 
@@ -26,9 +41,18 @@
   `ctx.root` 仍是 `Symbol.for("cordis.root")` 符号属性（本插件不读 root）。
 - **schemastery 3.20.0-alpha.4 → 3.20.0、dsh-typert-protocol 0.3.0-alpha.1 → 0.3.0-rc.1
   同为仅版本号差异**，`lib/` 与类型声明确认逐字节相同。
-- **官方升级指南**：从 `0.3.0-alpha.1` 起的唯一破坏项是
-  `@deepseek-ai/dsh-client-ui-rewind` 移除（含 `ctx.rewind` 服务与 `rewind` Remote）。
-  本插件全仓无 `rewind` 引用，不受影响。
+- **官方升级指南 `v0.3.0-alpha.1/` 目录只列一条破坏项**：`@deepseek-ai/dsh-client-ui-rewind`
+  移除（含 `ctx.rewind` 服务与 `rewind` Remote）。本插件全仓无 `rewind` 引用，不受影响。
+- **React 19 这条破坏不在该目录里，但真实存在**：它记在
+  `docs/upgrade-guide/v0.2.3-alpha.2/react-19-client-runtime/`（「从 0.2.3-alpha.2 升到下一版」），
+  因为 React 19 是在那一版落的。逐条核对结果：
+  - 声明侧：peer 与 dev 已同步到 `^19.3.1`，`@types/react` 到 `~19.3`，见上方 Changed。
+  - 代码侧 `JSX.Element` → `React.JSX.Element`：**本仓不适用**。本仓没有任何 `.tsx` 源文件，
+    `lib/client.js` 由 `scripts/build-client.mjs` 的字符串模板生成、用 `React.createElement`，
+    全仓 `JSX` / `ReactDOM` / `findDOMNode` / `defaultProps` / `propTypes` 零命中。
+  - 其余条目（`useRef` 必传初值、`FC` 返回 `ReactNode | Promise<ReactNode>`、
+    `defaultProps` 在函数组件上失效）：本仓产物只调用 `createElement` / `useState` /
+    `useEffect` / `useMemo` 四个 API，均未受影响；`tsc` 在 `@types/react@19.3.0` 下零报错。
 
 ## [0.2.10] - 2026-12-12
 

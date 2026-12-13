@@ -76,14 +76,15 @@
     "@deepseek-ai/cordis": "^4.2.0",
     "@deepseek-ai/dsh-typert-protocol": ">=0.2.2-rc.1",
     "@deepseek-ai/schemastery": "^3.20.0",
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
     "@deepseek-ai/schemastery": "~3.20.0",
     "@types/node": "^26.6.5",
-    "@types/react": "^19.3.0",
+    "@types/react": "~19.3",
+    "react": "^19.3.1",
     "typescript": "^7.0.2"
   },
   "icon": "dsh-ctxlift.png"

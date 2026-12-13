@@ -166,3 +166,30 @@ test('徽章文本把 <0.3.0 归约为 0.3.x，而不是 0.2.x', () => {
   assert.equal(badgeText('>=0.2.2-rc.1 <=0.2.3-alpha.4'), '0.2.3-alpha.4');
   assert.equal(badgeText('>=0.2.2-rc.1'), '0.2.2-rc.1+');
 });
+
+/**
+ * React 19 客户端运行时门禁（官方 upgrade-guide 的 react-19-client-runtime）。
+ *
+ * 宿主 0.3.0-rc.1 的 @deepseek-ai/dsh-client-ui-react 用 lib/client.js 的 provides
+ * 把 react 映射到自带的 client.react.js（版本 19.3.1），页面里 require("react")
+ * 拿到的就是那一份。本插件的 lib/client.js 正是 require("react")，所以 peer 与
+ * devDependency 必须都在 19.3.1 线；写成 18 线时类型是 19、运行时被理解成 18，
+ * 而宿主已明确不再支持 React 18。三者是同一份声明，必须一起红一起绿。
+ */
+test('react 的 peer 与 devDependency 必须都在 ^19.3.1 线，类型按 ~19.3 编译', () => {
+  const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf-8'));
+
+  // 宿主模块表提供的是 React 19，peer 是「宿主提供什么」的承诺，不能落后于它。
+  assert.equal(pkg.peerDependencies?.react, '^19.3.1', 'peerDependencies.react 必须跟随宿主模块表');
+  // 类型检查与单测用的是本地安装的那一份，必须与 peer 同线，否则类型与运行时错代。
+  assert.equal(pkg.devDependencies?.react, '^19.3.1', 'devDependencies.react 必须与 peer 同线');
+  assert.equal(pkg.devDependencies?.['@types/react'], '~19.3', '@types/react 必须按 React 19 编译');
+
+  // 反例守卫：18 线是本条门禁要拦的那个错误写法，不能被「看起来也能装」蒙混过去。
+  assert.ok(!String(pkg.peerDependencies.react).includes('18'), 'peer 不得退回 18 线');
+  assert.ok(!String(pkg.devDependencies.react).includes('18'), 'dev 不得退回 18 线');
+
+  // 产物确实从宿主模块表取 React，这条声明才有意义。
+  const artifact = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf-8');
+  assert.ok(/require\((['"])react\1\)/.test(artifact), 'lib/client.js 必须从宿主模块表 require("react")');
+});
