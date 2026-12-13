@@ -5,7 +5,7 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.2.11] - 2026-12-13
 
 ### Changed
 
@@ -21,9 +21,14 @@
   schemastery `~3.20.0`（正式版）、`dsh-typert-protocol` `0.3.0-rc.1`；
   peerDependencies 同步为 `^4.2.0` / `^3.20.0`。`dsh-typert-protocol` 的 peer 下界保留
   `>=0.2.2-rc.1`，与 `engines.dsh` 下界同代，避免两处声明自相矛盾。
-- **`engines.dsh` 上界保持 `<0.3.0`，不做改动**：宿主判定是
-  `semver.satisfies(v, range, { includePrerelease: true })`，`<0.3.0` 已放行整条 0.3.0
-  预发布线（alpha、rc）并在正式版 `0.3.0` 前停住。实测 `0.3.0-rc.1` 判为 ACCEPT。
+- **`engines.dsh` 上界改为精确的 `<=0.3.0-rc.1`**：区间由 `>=0.2.2-rc.1 <0.3.0` 改为
+  `>=0.2.2-rc.1 <=0.3.0-rc.1`。宿主判定是
+  `semver.satisfies(v, range, { includePrerelease: true })`：宽松的 `<0.3.0` 会放行整条
+  0.3.0 预发布线（含 `0.3.0-rc.2`），精确写法接受 `0.2.2-rc.1` 至 `0.3.0-rc.1` 的全部版本，
+  并在 `0.3.0-rc.1` 之后停住。宿主自己的 `evaluatePluginCompatibility` 实测：
+  `0.3.0-alpha.1` / `0.3.0-rc.1` 接受，`0.3.0-rc.2` / `0.3.0` / `0.3.1-alpha.1` /
+  `0.4.0-alpha.1` 拒绝。同步改写 README、README.zh-CN、`docs/compatibility.md`、
+  `CLAUDE.md` 与徽章（`0.3.x` → `0.3.0-rc.1`）。
 
 ### Added
 
@@ -31,6 +36,14 @@
   `devDependencies.react` 必须同为 `^19.3.1`、`@types/react` 必须为 `~19.3`，并确认
   `lib/client.js` 确实从宿主模块表 `require("react")`。可失败检验：把三处改回 18 线，
   该用例立即以 `actual '^18.2.0' / expected '^19.3.1'` 报红。
+
+- **版本区间门禁改为守护精确语义**（`test/engines-range.test.mjs`）：正向断言
+  `>=0.2.2-rc.1 <=0.3.0-rc.1` 接受 `0.2.2-rc.1`、`0.2.2-rc.5`、`0.3.0-alpha.1`、`0.3.0-rc.1`；
+  负向断言拒绝 `0.3.0-rc.2`、`0.3.0`、`0.3.1-alpha.1`、`0.4.0-alpha.1`；另有一条反向守护，
+  断言宽松的 `<0.3.0` 必然错误接受 `0.3.0-rc.2`。内联 semver 补上 `<=` 与裸版本（等价 `=`）
+  两个比较器，使无全局 DSH 的 CI 路径与真实 semver 判定一致。
+  该文件还直接 import 宿主的 `evaluatePluginCompatibility` 做一次权威判定（本机无该包时跳过）。
+  可失败检验：把上界改回 `<0.3.0`，3 条断言变红；改回 `<=0.3.0-rc.1` 转绿。
 
 ### Verified
 

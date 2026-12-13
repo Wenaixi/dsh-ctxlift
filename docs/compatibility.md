@@ -14,13 +14,18 @@ DSH 宿主用 `@deepseek-ai/dsh-app-boot` 的 `evaluatePluginCompatibility` 判�
 - `@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 这类前缀不符的 peer **完全不参与判定**；
 - 缺 `engines.dsh` 不等于「被放行」，而是换成 peer 口径——若 peer 里写的是 `"*"` 这种恒真值，等于零校验。
 
-本插件声明 `engines.dsh: ">=0.2.2-rc.1 <0.3.0"`，因此判定只看这一条，与 peer 无关。
+本插件声明 `engines.dsh: ">=0.2.2-rc.1 <=0.3.0-rc.1"`，因此判定只看这一条，与 peer 无关。
 
-上界必须留成 `<0.3.0`。它放行 0.3.0 的全部预发布（alpha、rc），在 0.3.0 正式版前停住。
-曾被写成两种更窄的形态，都会让宿主静默跳过本插件（不报错、不崩溃，只是面板和编辑器一起消失）：
+上界写成精确的闭区间 `<=0.3.0-rc.1`：最高只支持到当前这个 rc，
+`0.3.0-rc.2`、`0.3.0` 正式版、`0.3.1`、`0.4.0` 一律拒绝。
+它同时接受 `0.3.0-alpha.1` 与 `0.3.0-rc.1` —— 这是 `<0.3.0-0` 做不到的。
+
+两种更窄或更宽的写法都会出错（实测，宿主判定同为 `includePrerelease: true`）：
 
 - `<=0.2.3-alpha.4`（当时正在跑的版本）：实测 `semver.satisfies('0.2.3-alpha.5', range, { includePrerelease: true }) === false`；
-- `<0.3.0-0`：预发布比较里 `0.3.0-0` 小于 `0.3.0-alpha.1`，实测 `semver.satisfies('0.3.0-alpha.1', range, { includePrerelease: true }) === false`。
+- `0.3.0-rc.1`（无比较符）：只匹配完全相同的那一版，实测 `0.3.0-alpha.1` 被拒；
+- `<0.3.0-0`：预发布比较里 `0.3.0-0` 小于 `0.3.0-alpha.1`，实测 `0.3.0-alpha.1` 被拒；
+- `<0.3.0`（宽松上界）：放行整条 0.3.0 预发布线，实测**错误接受 `0.3.0-rc.2`**。
 
 预发布版本必须用 `semver.satisfies(range, { includePrerelease: true })` 才判得对。
 
