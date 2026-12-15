@@ -11,17 +11,16 @@ import { badgeText } from '../scripts/update-badges.mjs';
  * 宿主判定用 semver.satisfies(runtimeVersion, range, { includePrerelease: true })
  * （dsh-app-boot/lib/index.js），所以本测试也必须在同一参数下判定，否则会得出假阴性。
  *
- * 正确的上界是精确的闭区间 `<=0.3.0-rc.3`：当前已发布的最高版是 0.3.0-rc.2
- * （npm dist-tags 与官方源码实测，rc.3 尚未发布），上界预先抬到 rc.3，
- * rc.3 发布后无需再改声明即可放行：
- *   - 放行 0.2.2-rc.1 至 0.3.0-rc.3 之间的全部版本，含 rc.1 / rc.2 / rc.3
- *   - 在 0.3.0-rc.3 之后停住：0.3.0 正式版、0.3.1、0.4.0 一律拒绝
+ * 新声明为 `>=0.3.0-0 <=0.3.99`：放行 0.3.0 整条预发布线（alpha/rc）与正式版，
+ * 到 0.3.99 为止，0.3.100 与 0.4.0 起拒绝；0.3.0 以下一切版本拒绝。
+ * 下界带 `-0` 是因为字面 `>=0.3.0` 在 includePrerelease 判定下会拒掉 0.3.0-rc.2
+ * （当前官方最新发布，已实测），`-0` 表示 0.3.0 的全部预发布都算下界之内。
  *
- * 两种错误写法各自被一条断言钉住：
- *   - `<0.3.0` 会放行整条 0.3.0 预发布线，错误接受 rc.3 之后的任何预发布；
- *   - `<0.3.0-0` 会把 0.3.0-alpha.1 判为不兼容，因为排除了 0.3.0 的全部预发布。
+ * 两类历史错误写法各自被一条断言钉住：
+ *   - 字面 `>=0.3.0`（无 `-0`）：在 includePrerelease 下会拒掉 0.3.0-rc.2；
+ *   - `<0.3.0`（只到预发布）：会拒掉 0.3.0 正式版，与「支持正式版」矛盾。
  *
- * 所以「精确的最高支持版本」必须有正向与负向两组断言同时锁住，缺一边就会漂移。
+ * 所以「下界带 -0 放行整条 rc 线、上界精确到 0.3.99」必须有正向与负向两组断言同时锁住，缺一边就会漂移。
  */
 
 const pkgUrl = new URL('../package.json', import.meta.url);
@@ -131,17 +130,14 @@ const includePrerelease = { includePrerelease: true };
 const satisfies = (version, range) =>
   semver ? semver.satisfies(version, range, includePrerelease) : inlineSatisfies(version, range);
 
-/** 声明本身必须是精确闭区间，且不得钉死在比 0.3.0-rc.3 更低的版本上。 */
-test('engines.dsh 声明为 >=0.2.2-rc.1 <=0.3.0-rc.3', () => {
+/** 声明本身必须是新区间，且不得钉死在比 0.3.99 更低的版本上。 */
+test('engines.dsh 声明为 >=0.3.0-0 <=0.3.99', () => {
   const range = readRange();
   assert.equal(typeof range, 'string', 'engines.dsh 必须声明为字符串');
-  assert.equal(range, '>=0.2.2-rc.1 <=0.3.0-rc.3');
-  assert.ok(range.includes('>=0.2.2-rc.1'), '下界必须保持 >=0.2.2-rc.1，实际为: ' + range);
-  assert.ok(range.includes('<=0.3.0-rc.3'), '上界必须是精确的 <=0.3.0-rc.3，实际为: ' + range);
+  assert.equal(range, '>=0.3.0-0 <=0.3.99');
+  assert.ok(range.includes('>=0.3.0-0'), '下界必须保持 >=0.3.0-0，实际为: ' + range);
+  assert.ok(range.includes('<=0.3.99'), '上界必须是精确的 <=0.3.99，实际为: ' + range);
 
-  // 宽松上界 `<0.3.0` 与失效上界 `<0.3.0-0` 都是本门禁要拦下的历史写法。
-  // 注意不能写成 range.includes('<0.3.0')：`<=0.3.0-rc.3` 本身就以 `<0.3.0` 开头。
-  // 按比较符段判定，无比较符的 `0.3.0-rc.3` 也会被这一条抓住。
   const clauses = range.split(' ').filter(Boolean);
   assert.ok(
     clauses.every((c) => c.startsWith('>=') || c.startsWith('<=')),
@@ -149,33 +145,34 @@ test('engines.dsh 声明为 >=0.2.2-rc.1 <=0.3.0-rc.3', () => {
   );
 });
 
-/** 正向：区间内从下界到 0.3.0-rc.3 的全部版本都必须接受。 */
-test('区间内的版本必须全部判为兼容（下界到 0.3.0-rc.3）', () => {
+/** 正向：新区间内的版本都必须接受，含 0.3.0 预发布线与正式版。 */
+test('区间内的版本必须全部判为兼容（0.3.0 预发布线到 0.3.99）', () => {
   const range = readRange();
-  for (const v of ['0.2.2-rc.1', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-alpha.2', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3']) {
+  for (const v of ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.99']) {
     assert.equal(satisfies(v, range), true, v + ' 必须通过: ' + range);
   }
 });
 
-/** 负向：上界之后的所有版本都必须拒绝，0.3.0 正式版是宽松写法会误放的第一个整版。 */
-test('上界之后的版本必须全部判为不兼容（0.3.0 正式版起）', () => {
+/** 负向：新区间外的版本都必须拒绝，0.3.0 以下与 0.3.100 起都在外。 */
+test('区间外的版本必须全部判为不兼容（0.3.0 以下与 0.3.100 起）', () => {
   const range = readRange();
-  for (const v of ['0.3.0', '0.3.1-alpha.1', '0.4.0-alpha.1', '1.0.0']) {
+  for (const v of ['0.2.3-alpha.4', '0.2.2-rc.5', '0.3.100', '0.4.0']) {
     assert.equal(satisfies(v, range), false, v + ' 必须被拒绝: ' + range);
   }
 });
 
 /**
- * 反向守护：若有人把上界改回宽松的 `<0.3.0`，这条断言必须变红。
- * 宽松写法会放行 rc.3 之后的一切预发布，精确写法才是唯一能同时满足「收 alpha」与「拒正式版」的形态。
+ * 反向守护：若有人把下界改成造成的写会让 rc 线被拒（无 -0）或拒绝 0.3.0 正式版（`<0.3.0`），必须变红。
  */
-test('宽松上界 <0.3.0 与精确上界的判别点（守住这条回归）', () => {
-  assert.equal(satisfies('0.3.0-rc.4', '>=0.2.2-rc.1 <=0.3.0-rc.3'), false, '精确上界必须拒绝 0.3.0-rc.4');
-  assert.equal(satisfies('0.3.0-rc.4', '>=0.2.2-rc.1 <0.3.0'), true, '宽松上界必然错误接受 0.3.0-rc.4');
-  // 失效上界同样被钉住：它连 0.3.0-alpha.1 都会拒掉
-  assert.equal(satisfies('0.3.0-alpha.1', '>=0.2.2-rc.1 <0.3.0-0'), false);
-  // 无比较符写法：连 alpha.1 都拒，说明比较符不是可省略的装饰
-  assert.equal(satisfies('0.3.0-alpha.1', '0.3.0-rc.3'), false);
+test('下界 -0 与上界 <=0.3.99 的判别点（守住这条回归）', () => {
+  //字面 >=0.3.0 在 includePrerelease 下会拒掉 rc.2（当前最新发布）
+  assert.equal(satisfies('0.3.0-rc.2', '>=0.3.0 <=0.3.99'), false, '下界字面 >=0.3.0 必须拒 rc.2');
+  assert.equal(satisfies('0.3.0-rc.2', '>=0.3.0-0 <=0.3.99'), true, '新区间必须收 rc.2');
+  // `<0.3.0` 只到预发布，会拒正式版
+  assert.equal(satisfies('0.3.0', '>=0.3.0-0 <0.3.0'), false);
+  //上界精确：0.3.100 必须拒
+  assert.equal(satisfies('0.3.100', '>=0.3.0-0 <=0.3.99'), false);
+  assert.equal(satisfies('0.3.99', '>=0.3.0-0 <=0.3.99'), true);
 });
 
 /**
@@ -187,8 +184,8 @@ test('宿主 evaluatePluginCompatibility 对同一声明给出相同判定', asy
   if (!fs.existsSync(bootPath)) return; // CI 无全局 DSH，跳过（node:test 中 return 即视为通过）
   const { evaluatePluginCompatibility } = await import('file:///' + bootPath);
   const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf-8'));
-  const accept = ['0.2.2-rc.1', '0.2.2-rc.5', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3'];
-  const reject = ['0.3.0', '0.3.1-alpha.1', '0.4.0-alpha.1'];
+  const accept = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.99'];
+  const reject = ['0.2.3-alpha.4', '0.2.2-rc.5', '0.3.100', '0.4.0'];
   for (const v of accept) {
     assert.equal(evaluatePluginCompatibility(pkg, {}, v), undefined, '宿主必须接受 ' + v);
   }
@@ -197,8 +194,8 @@ test('宿主 evaluatePluginCompatibility 对同一声明给出相同判定', asy
   }
 });
 
-test('徽章文本把 <=0.3.0-rc.3 原样显示为 0.3.0-rc.3', () => {
-  assert.equal(badgeText('>=0.2.2-rc.1 <=0.3.0-rc.3'), '0.3.0-rc.3');
+test('徽章文本把 <=0.3.99 原样显示为 0.3.99', () => {
+  assert.equal(badgeText('>=0.3.0-0 <=0.3.99'), '0.3.99');
   // 历史写法：宽松上界归约为该系列，带 -0 的排他上界退回上一代
   assert.equal(badgeText('>=0.2.2-rc.1 <0.3.0'), '0.3.x');
   assert.equal(badgeText('>=0.2.2-rc.1 <0.3.0-0'), '0.2.x');

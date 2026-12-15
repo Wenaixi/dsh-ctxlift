@@ -9,14 +9,10 @@ import { renderGranularInstructionSet, type RenderResult } from './render.js';
 import type { GranularInstructionsConfig } from '../config.js';
 
 export interface PreStepEventPayload {
-  /** 0.2.2-rc.1 的 agent/pre-step payload 携带 agent 实体（无 cwd 字段） */
   agent?: {
-    cwd?: string;
     workspace?: { root?: string };
     inbox?: { nextStep?: any[] };
   };
-  cwd?: string;
-  workspaceDir?: string;
   messages: any[];
   step: number;
   signal?: AbortSignal;
@@ -30,9 +26,9 @@ export interface DecisionResult {
 /**
  * 解析当前步的工作目录。
  *
- * 0.2.2-rc.1 起 `agent/pre-step` 的 payload 不再提供 `agent.cwd`（`Agent`
- * 公开面只有 id，增强面也无 cwd），所以优先通过宿主 workingDirectory 服务
- * 取会话真实目录；服务缺失或调用失败时回退 payload 与 process.cwd()。
+ * `agent/pre-step` 的 payload 不提供目录字段（`Agent` 公开面只有 id），
+ * 所以通过宿主 workingDirectory 服务取会话真实目录；服务缺失或调用失败时
+ * 回退 process.cwd()。
  */
 async function resolveWorkspaceDir(
   payload: PreStepEventPayload,
@@ -72,9 +68,7 @@ async function resolveWorkspaceDir(
     }
   }
 
-  const legacy =
-    payload?.agent?.cwd ?? payload?.cwd ?? payload?.workspaceDir;
-  return typeof legacy === 'string' && legacy.length > 0 ? legacy : process.cwd();
+  return process.cwd();
 }
 
 /**

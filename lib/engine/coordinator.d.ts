@@ -4,9 +4,7 @@
 import { type RenderResult } from './render.js';
 import type { GranularInstructionsConfig } from '../config.js';
 export interface PreStepEventPayload {
-    /** 0.2.2-rc.1 的 agent/pre-step payload 携带 agent 实体（无 cwd 字段） */
     agent?: {
-        cwd?: string;
         workspace?: {
             root?: string;
         };
@@ -14,8 +12,6 @@ export interface PreStepEventPayload {
             nextStep?: any[];
         };
     };
-    cwd?: string;
-    workspaceDir?: string;
     messages: any[];
     step: number;
     signal?: AbortSignal;

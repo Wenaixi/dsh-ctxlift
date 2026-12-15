@@ -5,6 +5,33 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.12] - 2026-12-15
+
+### Changed
+
+- **`engines.dsh` 统一为 `>=0.3.0-0 <=0.3.99`**：弃一切 0.3.0 以下支持，放行 0.3.0 整条
+  预发布线（alpha/rc）与正式版，到 `0.3.99` 为止；`0.3.100`、`0.4.0` 起拒绝。
+  下界写 `>=0.3.0-0` 而非字面 `>=0.3.0`：宿主闸门是
+  `semver.satisfies(v, range, { includePrerelease: true })`，字面下界实测会拒掉当前官方
+  最新发布 `0.3.0-rc.2`；`-0` 表示 0.3.0 的全部预发布都算下界之内。peer 下限
+  `@deepseek-ai/dsh-typert-protocol` 同步抬到 `>=0.3.0-0`，与 engines 下界同代。
+- **devDeps 对齐**：`@deepseek-ai/dsh-typert-protocol` 由 `0.3.0-rc.1` 升到 `0.3.0-rc.2`。
+
+### Removed
+
+- **<0.3.0 字段回退**（`src/engine/coordinator.ts`）：workingDirectory 服务缺失或失败时，
+  删除读 `payload.agent.cwd / payload.cwd / payload.workspaceDir` 的旧字段回退，直接回退
+  `process.cwd()`。依据：新版宿主类型 `dsh-agent/lib/types/runtime-types.d.ts` 的
+  `agent/pre-step` payload 与 `Agent` 接口（仅 `id`）均无此三字段。`test/engine-io.test.mjs`
+  里 `/legacy/` 字面路径是测试假数据，保留。
+
+### Tests
+
+- **门禁切到新语义**（`test/engines-range.test.mjs`）：必过 `0.3.0-alpha.1`、`0.3.0-rc.1`、
+  `0.3.0-rc.2`、`0.3.0`、`0.3.99`；必拒 `0.2.3-alpha.4`、`0.2.2-rc.5`、`0.3.100`、`0.4.0`。
+  反向守护钉住「字面 `>=0.3.0` 拒 rc.2」与「`<0.3.0` 拒正式版」两类历史错误。
+  可失败检验：把 engines 改回 `>=0.2.2-rc.1 <0.3.0`，该文件变红（宿主判定亦红）。
+
 ## [0.2.11] - 2026-12-13
 
 ### Changed

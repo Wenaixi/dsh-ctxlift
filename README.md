@@ -3,7 +3,7 @@
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.1-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.3.99-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D9-F69220)](https://pnpm.io)
 
@@ -104,7 +104,7 @@ node test/verify-real-instance.mjs   # real-instance suite (5 domains)
 ## Compatibility
 
 - Node >= 20
-- DSH runtime `>=0.2.2-rc.1 <=0.3.0-rc.1`
+- DSH runtime `>=0.3.0-0 <=0.3.99`
 - pnpm >= 9 (lockfile v9)
 
 ## License
