@@ -1,8 +1,12 @@
+packages: ['.']
+
 minimumReleaseAgeExclude:
-  - '@deepseek-ai/cordis@4.2.0-alpha.4 || 4.2.0'
-  - '@deepseek-ai/cosmokit@1.10.0-alpha.4 || 1.10.0'
-  - '@deepseek-ai/dsh-brand@0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2'
-  - '@deepseek-ai/dsh-error@0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2'
-  - '@deepseek-ai/dsh-typert-protocol@0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2'
-  - '@deepseek-ai/dsh-util-values@0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2'
-  - '@deepseek-ai/schemastery@3.20.0-alpha.4 || 3.20.0'
+  # 由 pnpm-lock.yaml 的实际解析版本生成，不要手改；重新生成/校验：
+  #   node scripts/generate-release-age-excludes.mjs [--check]
+  - '@deepseek-ai/cordis@4.2.1'
+  - '@deepseek-ai/cosmokit@1.10.1'
+  - '@deepseek-ai/dsh-brand@0.3.0-rc.4'
+  - '@deepseek-ai/dsh-error@0.3.0-rc.4'
+  - '@deepseek-ai/dsh-typert-protocol@0.3.0-rc.4'
+  - '@deepseek-ai/dsh-util-values@0.3.0-rc.4'
+  - '@deepseek-ai/schemastery@3.20.1'

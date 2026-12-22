@@ -14,6 +14,9 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
 const MAX_ICON_BYTES = 256 * 1024; // 262,144 字节
+// 512x512 是对外承诺的图标规格（CLAUDE.md 图标契约与 release-gates），单一事实来源。
+const ICON_WIDTH = 512;
+const ICON_HEIGHT = 512;
 const ALLOWED_MEDIA_TYPES = new Map([
   ['.svg', 'image/svg+xml'],
   ['.png', 'image/png'],
@@ -43,24 +46,26 @@ test('2. 图标文件物理属性与 DSH 256 KiB 大小上限检验', () => {
 
   const ext = path.extname(iconPath).toLowerCase();
   assert.ok(ALLOWED_MEDIA_TYPES.has(ext), '图标扩展名必须属于 SVG/PNG/JPG/WEBP');
-
-  const bytes = fs.readFileSync(iconPath);
-  assert.ok(bytes.length <= MAX_ICON_BYTES, `图标字节数 (${bytes.length}B) 必须 <= ${MAX_ICON_BYTES}B (256 KiB)`);
-});
-
-test('3. 宿主 iconOf 行为模拟：成功生成可逆 Base64 Data URL', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf-8'));
-  const iconPath = path.join(rootDir, pkg.icon);
-  const ext = path.extname(iconPath).toLowerCase();
   const mediaType = ALLOWED_MEDIA_TYPES.get(ext);
+  assert.ok(
+    mediaType && mediaType.startsWith('image/'),
+    `扩展名 ${ext} 必须映射到 image/* 媒体类型，实际：${mediaType}`
+  );
+
   const bytes = fs.readFileSync(iconPath);
-
-  // 模拟 DSH 宿主 iconOf 核心生成逻辑
-  const dataUrl = `data:${mediaType};base64,${bytes.toString('base64')}`;
-
-  assert.ok(dataUrl.startsWith(`data:${mediaType};base64,`));
-  const base64Part = dataUrl.slice(`data:${mediaType};base64,`.length);
-  const decoded = Buffer.from(base64Part, 'base64');
-  assert.equal(decoded.length, bytes.length);
-  assert.ok(decoded.equals(bytes), '解码内容必须与源文件二进制完全一致');
+  if (ext === '.png') {
+    assert.ok(bytes.length >= 33, 'PNG 必须至少包含签名与 IHDR chunk');
+    assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG 文件头魔数必须有效');
+    assert.equal(bytes.readUInt32BE(8), 13, '首个 chunk 必须是长度为 13 的 IHDR');
+    assert.equal(bytes.subarray(12, 16).toString('ascii'), 'IHDR', 'PNG 必须包含 IHDR');
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    const bitDepth = bytes[24];
+    const colorType = bytes[25];
+    assert.equal(width, ICON_WIDTH, `PNG 宽度必须是承诺的 ${ICON_WIDTH}`);
+    assert.equal(height, ICON_HEIGHT, `PNG 高度必须是承诺的 ${ICON_HEIGHT}`);
+    assert.ok([1, 2, 4, 8, 16].includes(bitDepth), 'PNG 位深必须合法');
+    assert.ok([0, 2, 3, 4, 6].includes(colorType), 'PNG 颜色类型必须合法');
+  }
+  assert.ok(bytes.length <= MAX_ICON_BYTES, `图标字节数 (${bytes.length}B) 必须 <= ${MAX_ICON_BYTES}B (256 KiB)`);
 });

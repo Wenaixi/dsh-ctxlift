@@ -17,8 +17,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 服务名 -> 提供方包（以官方宿主源码为准，不凭记忆）。 */
 const SERVICE_PROVIDERS = {
-  remote: '@deepseek-ai/dsh-api-remotes',
-  configForms: '@deepseek-ai/dsh-client-ui-plugin-manager',
+  // remote 服务由官方网关提供：packages/api/gateway/src/client/index.ts 的
+  // ClientRemoteService 执行 super(ctx, 'remote')。
+  // @deepseek-ai/dsh-api-remotes 只 inject ['remote']（packages/api/remotes/src/client/index.ts），
+  // 它是 Remote 命名空间的装配者与消费者，不是提供方；它仍需留在 inject 里作为装配行。
+  remote: '@deepseek-ai/dsh-api-gateway',
+  // configForms 由 ui-settings 的 ConfigForms 服务提供：
+  // packages/client/ui-settings/src/client/config-form.ts 的 super(ctx, 'configForms')。
+  // ui-plugin-manager 只是它的消费者（inject 里含 configForms），不是提供方。
+  configForms: '@deepseek-ai/dsh-client-ui-settings',
   locale: '@deepseek-ai/dsh-client-locale',
   // slots 服务由 @deepseek-ai/dsh-client-ui-renderer 提供
   // （packages/client/ui-renderer/src/client/registry.ts 的 super(ctx, 'slots')），
@@ -96,7 +103,45 @@ test('客户端 inject 的每个服务，其提供方包都已在 dsh.client.inj
   assert.equal(SERVICE_PROVIDERS.slots, '@deepseek-ai/dsh-client-ui-renderer');
   assert.ok(declared.has('@deepseek-ai/dsh-client-ui-renderer'));
 
-  // 至少显式锁住本轮新增的两个包名：remote 与配置卡片（configForms）的提供方
+  // 显式锁住 remote 与 configForms 的真实提供方
+  assert.equal(SERVICE_PROVIDERS.remote, '@deepseek-ai/dsh-api-gateway');
+  assert.ok(declared.has('@deepseek-ai/dsh-api-gateway'));
+  assert.ok(declared.has('@deepseek-ai/dsh-client-ui-settings'));
+
+  // dsh-api-remotes 是 Remote 命名空间的装配行（只 inject ['remote']），不是 remote 的
+  // 提供方：单独断言它仍在 inject 中，但不与提供方混为一条，避免再次把消费者当提供者。
   assert.ok(declared.has('@deepseek-ai/dsh-api-remotes'));
+
+  // ui-plugin-manager 与 configForms 的提供方无关，但它是 plugins.bundle.config
+  // 插槽的 owner（packages/client/ui-plugin-manager/src/client/slot-contract.ts:
+  // 'plugins.bundle.config': { kind: 'keyed'; scope: 'root' }），面板注册进该插槽，
+  // 所以它仍必须作为 graph row 留在 inject 里。这条断言锁的是插槽归属，不是服务提供。
   assert.ok(declared.has('@deepseek-ai/dsh-client-ui-plugin-manager'));
+});
+
+test('插件名在 package.json、cordis.patch.yml 与客户端产物中保持一致', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'));
+
+  // cordis.patch.yml 的 insert 段：id 与 name 都是运行时寻址用的插件标识。
+  const patch = fs.readFileSync(path.join(root, 'cordis.patch.yml'), 'utf-8');
+  const patchId = patch.match(/^\s*-\s*id:\s*['"]?([^'"\s]+)['"]?\s*$/m)?.[1];
+  const patchName = patch.match(/^\s*name:\s*['"]?([^'"\s]+)['"]?\s*$/m)?.[1];
+  assert.ok(patchId, 'cordis.patch.yml 必须声明 insert id');
+  assert.ok(patchName, 'cordis.patch.yml 必须声明 insert name');
+
+  // 客户端注册 id：__ModuleLoader__.load({ id: "..." })。
+  const client = fs.readFileSync(path.join(root, 'lib', 'client.js'), 'utf-8');
+  const clientId = client.match(/__ModuleLoader__\.load\(\{\s*id:\s*['"]([^'"]+)['"]/)?.[1];
+  assert.ok(clientId, 'lib/client.js 必须以 __ModuleLoader__.load({ id }) 形态注册');
+
+  // 客户端 id、RPC package 与插槽 key 都由构建期的同一 PKG 派生，id 相等即覆盖。
+  assert.equal(patchId, pkg.name, 'cordis.patch.yml 的 insert id 必须等于 package.json.name');
+  assert.equal(patchName, pkg.name, 'cordis.patch.yml 的 insert name 必须等于 package.json.name');
+  assert.equal(clientId, pkg.name, '客户端注册 id 必须等于 package.json.name');
+});
+
+test('lib/client.js 是纯文本产物：不得内嵌真实 NUL 字节', () => {
+  const bytes = fs.readFileSync(path.join(root, 'lib', 'client.js'));
+  const nul = [...bytes].filter((b) => b === 0).length;
+  assert.equal(nul, 0, '生成产物不得含真实 NUL；build-client.mjs 的模板里要写 \\u0000 转义');
 });

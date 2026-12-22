@@ -7,8 +7,9 @@
 
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { Context } from '@deepseek-ai/cordis';
-import type { GlobalFilePreference } from './config.js';
+import type { FilePolicyConfig, GlobalFilePreference } from './config.js';
 import {
+  MAX_SOURCE_BYTES,
   engineInjectedGlobalFilenames,
   getDshHomeDir,
   resolveGlobalInstructionFile,
@@ -20,6 +21,15 @@ import {
 export interface SaveGlobalPayload {
   filename: 'AGENTS.md' | 'CLAUDE.md';
   content: string;
+  /**
+   * 编辑器加载（或上次保存成功）时目标内容的 SHA-1，来自 GlobalFileResolution.contentHash。
+   *
+   * 提供时宿主在落盘前重读磁盘并比对：不一致说明另一个窗口已改过该文件，
+   * 本次保存被拒绝（返回 conflict:true），磁盘保持对方版本，用户的草稿不丢。
+    * 可选：不带它的旧客户端对普通可读目标仍按无条件写入处理；超限、非普通
+    * 文件或不可读目标始终拒绝覆盖。
+   */
+  baseHash?: string;
 }
 
 export interface SwitchGlobalPayload {
@@ -62,6 +72,14 @@ export interface InstructionsGuardOptions {
   customDshHome?: string;
   /** 全局文件偏好读取器；必须在每次调用时现读，以跟随宿主的配置热更新。 */
   getPreference?: () => GlobalFilePreference;
+  /**
+   * 全局层策略读取器；同样现读。
+   *
+   * 编辑器判断「页签这份文件引擎加载了没有」必须与渲染层同口径：
+   * 全局层 disabled（或 truncate 且预算非正）时，文件存在也不会被注入。
+   * 缺省返回 undefined 表示不过滤，保持旧构造方式的行为。
+   */
+  getGlobalPolicy?: () => FilePolicyConfig | undefined;
 }
 
 /**
@@ -72,6 +90,8 @@ export class InstructionsGuardService extends TypertRemoteService {
   private readonly customDshHome?: string;
   /** 全局文件偏好；由 apply 传入，供编辑器侧解析与引擎实际加载保持一致。 */
   private readonly getPreference: () => GlobalFilePreference;
+  /** 全局层策略；由 apply 传入，判定注入清单时与渲染层同口径。 */
+  private readonly getGlobalPolicy: () => FilePolicyConfig | undefined;
 
   constructor(
     ctx: Context,
@@ -87,6 +107,7 @@ export class InstructionsGuardService extends TypertRemoteService {
       typeof options === 'string' ? { customDshHome: options, getPreference } : (options ?? {});
     this.customDshHome = opts.customDshHome;
     this.getPreference = opts.getPreference ?? getPreference ?? (() => 'auto');
+    this.getGlobalPolicy = opts.getGlobalPolicy ?? (() => undefined);
   }
 
   /**
@@ -102,7 +123,8 @@ export class InstructionsGuardService extends TypertRemoteService {
       ...resolveGlobalInstructionFile(preference, dshHome),
       // S1-2：both 偏好下引擎注入两份，而编辑器一次只能展开一份。
       // 把份数如实报给界面，用户才知道「还有另一份正在生效」。
-      injectedFilenames: engineInjectedGlobalFilenames(preference, dshHome)
+      // 全局层被禁用时这个清单必须为空（与渲染层同口径）。
+      injectedFilenames: engineInjectedGlobalFilenames(preference, dshHome, this.getGlobalPolicy())
     };
   }
 
@@ -117,14 +139,45 @@ export class InstructionsGuardService extends TypertRemoteService {
     }
     // RPC 是跨进程 JSON，运行时类型不受 TypeScript 联合类型约束。这里显式拒绝
     // 非法 filename，避免「前端传了小写 claude.md、用户以为改了 CLAUDE.md、
-    // 实际覆盖了 AGENTS.md」这类静默误写。领域层的白名单兜底保留作为第二道防线。
+    // 实际覆盖了 AGENTS.md」这类静默误写。领域层（saveGlobalInstructionFile）
+    // 对同一白名单做第二道严格校验，同样拒绝而不是兜底。
     if (payload?.filename !== 'AGENTS.md' && payload?.filename !== 'CLAUDE.md') {
       throw new Error(
         'saveGlobalContent requires "filename" to be "AGENTS.md" or "CLAUDE.md"; refusing to write'
       );
     }
+    // baseHash 是并发保护开关：非字符串值若被静默忽略，等于悄悄退回无条件覆盖。
+    if (payload?.baseHash !== undefined && typeof payload.baseHash !== 'string') {
+      throw new Error('saveGlobalContent requires "baseHash" to be a string when provided');
+    }
     const dshHome = this.customDshHome ?? getDshHomeDir();
-    return saveGlobalInstructionFile(payload.filename, payload.content, dshHome);
+    // 写入上限与读取侧同源（files.ts 的 MAX_SOURCE_BYTES）：超过上限的文件
+    // 编辑器根本读不到（界面显示为空），若还允许保存，就会把它静默覆盖成
+    // 一小段新内容。超限直接拒绝，让用户去磁盘上编辑。
+    if (Buffer.byteLength(payload.content, 'utf-8') > MAX_SOURCE_BYTES) {
+      throw new Error(
+        `saveGlobalContent refuses content larger than ${MAX_SOURCE_BYTES} bytes; edit the file on disk instead`
+      );
+    }
+    // 目标存在但不可读（超限、目录、被占用）：这里保留快速失败提示，但最终保护
+    // 在领域层锁内无条件重验，不能把锁外预检当作唯一防线。content 此时可能只是
+    // 编辑器里的一份小草稿，写下去就是数据丢失。
+    const target = resolveGlobalInstructionFile(
+      payload.filename === 'CLAUDE.md' ? 'claude' : 'agents',
+      dshHome
+    );
+    if (target.exists && !target.readable) {
+      throw new Error(
+        `saveGlobalContent refuses to overwrite ${target.primaryPath}: the file is not readable by the editor ` +
+          `(larger than ${MAX_SOURCE_BYTES} bytes or unreadable); edit it on disk instead`
+      );
+    }
+    const saved = await saveGlobalInstructionFile(payload.filename, payload.content, dshHome, {
+      baseHash: payload.baseHash
+    });
+    // 保存尝试（成功/冲突/抛错）后的缓存失效已统一由领域层
+    // saveGlobalInstructionFile 的 finally 负责（先清缓存再释放锁）。
+    return saved;
   }
 
   /**
@@ -144,7 +197,11 @@ export class InstructionsGuardService extends TypertRemoteService {
       payload.target === 'CLAUDE.md' ? 'claude' : 'agents';
     const enginePreference = this.getPreference();
     const resolution = resolveGlobalInstructionFile(viewPreference, dshHome);
-    const injectedFilenames = engineInjectedGlobalFilenames(enginePreference, dshHome);
+    const injectedFilenames = engineInjectedGlobalFilenames(
+      enginePreference,
+      dshHome,
+      this.getGlobalPolicy()
+    );
     return {
       ok: true,
       ...resolution,

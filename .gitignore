@@ -4,6 +4,7 @@ dist/
 build/
 *.tgz
 *.tsbuildinfo
+pack-manifest.json
 
 # 本地项目记忆库（本地宪法，不随版本发布）
 CLAUDE.md
@@ -29,6 +30,16 @@ Thumbs.db
 .idea/
 *.swp
 *~
+
+# 本地代理与 AI 编程工具目录
+.claude/
+.opencode/
+.codex/
+.cursor/
+.gemini/
+.continue/
+.windsurf/
+.aider*
 
 # 日志与临时文件
 logs/

@@ -5,7 +5,19 @@
  * （dsh-tools/lib/types/events.d.ts:48 + contracts.d.ts 的 ToolExecution.name）。
  * 旧实现读 event.tool.name 这类不存在的字段，判断恒为 false，缓存永不失效。
  */
-/** 会改动工作区指令文件的工具。取自官方 dsh-tool-fs 注册清单。 */
+/**
+ * 会改动工作区指令文件的工具。取自官方注册清单：
+ * - dsh-tool-fs：write / edit / apply_patch；
+ * - shell 工具：bash / pwsh 可通过重定向、sed 或脚本改写 AGENTS.md / CLAUDE.md；
+ * - dsh-tool-str-replace-editor：str_replace_editor（name 见
+ *   packages/fs/tool-str-replace-editor/src/index.ts 的注册处，
+ *   create / str_replace / insert 三种写法都能改 AGENTS.md / CLAUDE.md；
+ *   只读 view 不改文件，不得触发全进程缓存失效）。
+ *
+ * 漏掉任何一个，对应工具改完指令文件后渲染缓存都不会失效，且完全不报错。
+ * ponytail: 仍是已知写工具白名单，未知/MCP/自定义工具不会失效；若宿主新增
+ * shell 工具或要求全覆盖，再改为对非只读工具保守失效。
+ */
 export declare const FILE_WRITE_TOOLS: ReadonlySet<string>;
 /**
  * 判断一次工具执行是否应触发指令渲染缓存失效。
@@ -15,5 +27,8 @@ export declare const FILE_WRITE_TOOLS: ReadonlySet<string>;
  */
 export declare function shouldInvalidateCache(exec: {
     name?: unknown;
+    arguments?: {
+        command?: unknown;
+    };
 } | undefined | null): boolean;
 //# sourceMappingURL=cache-invalidation.d.ts.map

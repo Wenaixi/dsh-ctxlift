@@ -5,6 +5,91 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Fixed
+
+- 暂无未发布变更。当前保存回调使用 `latestInfo()`，同步快照来自 `readGlobal`；指令转义导出为 `escapeInstructionFrameBody`，remove/set/replace 语义见 0.3.0。
+
+## [0.3.0] - 2026-12-22
+
+### Fixed
+
+- **仅全局 CLAUDE.md 与 volatile 配置热更新投递**（`src/engine/coordinator.ts`）：官方无指令消息时，首次有内容或插件级状态签名（配置签名 + 插件扩展投递的全局 CLAUDE.md 摘要）变化，下一步追加独立 `source.kind='ctxlift-instructions'` 替换基线；官方只给增量而插件级签名变化时提升为完整替换基线并原样保留官方 `source` 账本。会话状态存进程内存，宿主重启或插件重载后会幂等补发一次替换基线；历史旧 token 不物理擦除，只由新替换基线作废；远程执行主机 bypass 保持不变。
+- **delta 三分法与已知非活跃失效说明**（`src/engine/coordinator.ts`、`src/engine/files.ts`）：清空/禁用/不可读候选不再与未解析路径混为一谈；已知非活跃文件的 replace/set 只输出 `Updated instructions from: <path>` 与旧指令失效句，不重复其它活跃全文；出现未解析项时整条回退全量，同批有 remove 也不会只输出 remove 而吞掉其它变更。
+- **跨策略层同内容去重隔离**（`src/engine/files.ts`、`src/engine/render.ts`）：项目根候选在发现期按 category 分区保留（全局项不参与这一步发现期去重），渲染层只在同目录、同有效策略（mode 与预算）、同 trim 内容时折叠（AGENTS 先到先得；`both` 偏好下 `~/.dsh` 的 AGENTS.md 与 CLAUDE.md 同内容也会折叠，`~/.dsh` 与 `~/.agents` 是不同目录不互吞）；禁用或不同预算的 AGENTS 不再吞并同内容 CLAUDE。同目录同策略层的 `.local` 伴随文件与基础文件（如 `AGENTS.md` 与 `AGENTS.local.md`）内容相同时仍折叠为一份，内容不同才各自保留。
+- **项目根探测对齐官方仅 `.git`**（`src/engine/files.ts`）：`package.json` / `.dsh` 不再截停向上查找；无标记回落 cwd，家目录边界保持；monorepo 子包文件归为 subdirectory，根指令归 project 层。
+- **渲染缓存签名补 displayPath/category 并升级 SHA-256**（`src/engine/coordinator.ts`）：裸创建/删除 `.git` 根标记导致同一文件同内容改变 category/displayPath 时无需 tools/result 即重渲染。
+- **缓存失效白名单补 bash/pwsh 且排除只读 view**（`src/engine/cache-invalidation.ts`）：bash/pwsh 修改指令文件后下一步见新内容；`str_replace_editor` 仅 `arguments.command === 'view'` 返回 false，写类命令仍触发失效；未知/MCP/自定义工具仍不失效（白名单天花板已标注释）。
+- **工作目录解析失败不回退启动目录**（`src/engine/coordinator.ts`）：`get` 结果必须是真实目录，否则走 ensure；有服务且有 agent 时任何非 Abort 失败或无有效目录返回 undefined 并原样透传官方决策（不替换、不追加、不读缓存）；仅服务缺失或无 agent 时保留 process.cwd() 兜底，AbortError 照常上抛。
+- **保留作用域目录前缀对齐官方**（`src/engine/files.ts`、`src/engine/coordinator.ts`）：`user-global`/`agents-global`（及分隔符/盘符形态）相对路径按平台加 `./` 或 `.\\` 前缀，set 适用范围句的 scope 同步保留前缀；普通目录输出不变。
+- **陈旧锁回收改为记录哈希 claim + 保护下复读核验**（`src/engine/files.ts`）：按完整锁记录 SHA-256 前 16 位独占创建 `.takeover-*` claim，复读仍同一记录且仍陈旧才 unlink，修复 ABA/TOCTOU 导致误删新活锁与双成功丢更新；获取锁写 token 关闭句柄后回读确认等于自己 token；release 仍只删自己的 token；残留 claim 不自动回收（已知天花板）。
+- **保存链异步等待消除同步阻塞**（`src/engine/files.ts`、`src/remote.ts`）：锁等待与 Windows rename 重试退避改用 `node:timers/promises` 的 `setTimeout`，保留 10 秒超时上限、既有错误文案与同步 fs I/O；唯一生产调用方 `saveGlobalContent` 与领域测试改 await。
+- **锁内无条件目标保护与单 fd 有界读**（`src/engine/files.ts`、`src/remote.ts`）：目标校验不再只在 RPC 适配器锁外且带 baseHash 时执行；锁内同一 fd 完成 fstat（普通文件、<=1 MiB）与最多 1 MiB+1 字节读取并拒绝非法 UTF-8，超限/非普通/不可读目标无论是否提供 baseHash 均拒绝；带 baseHash 的冲突语义与旧客户端对普通小文件的无条件保存保持；不把不守锁外部写者说成已完全防护。
+- **rename 提交边界与 finally 统一清缓存**（`src/engine/files.ts`、`src/remote.ts`）：`renameWithRetry` 成功即提交完成，提交后 stat 只用于 best-effort 元数据（失败返回 ok:true、lastModifiedMs 为 0、sizeBytes 回退内容字节数）；取得锁后的保存尝试无论成功/冲突/抛错都在领域层 finally 先失效指令文件缓存再释放锁，删除 remote 重复清理；保留 EEXIST 守卫与临时文件清理。
+- **客户端统一刷新出口与提示来源**（`scripts/build-client.mjs`、`locale/zh.json`、`locale/en.json`）：`reloadEditor()` 覆盖手动重载、保存/自动重试、配置保存后自动刷新与 unavailable 重试；失败展示服务端具体原因（无原因自动重试保留通用刷新失败提示），成功仅清 refreshFailed/conflict/reloadError 来源提示，不误清 saved/error 或配置区 configNote；自动转冲突显示 `editor.conflict` 并在磁盘回到父版本清锁后清除；新增 `editor.reloadFailed` 中英文案。
+- **客户端草稿相等即清与无改值失焦不建隐藏草稿**（`scripts/build-client.mjs`）：偏好/策略草稿与 serverConfig 逐字段相等返回 null，`commitMaxBytes` 取整后同值不写草稿，无改值失焦或选回原值不再携带旧 revision 误冲突。
+- **客户端 loading 进入常驻 live region 并标记 aria-busy**（`scripts/build-client.mjs`）：加载文案显示在编辑器常驻 role=status live region，根容器 loading 时 aria-busy=true、ready 后移除，不新增第三个 live region。
+- **单个指令源文件超过 1 MiB 时整份跳过**（`src/engine/files.ts`）：新增
+  `MAX_SOURCE_BYTES = 1_048_576` 守卫（对齐官方宿主
+  `DEFAULT_MAX_SOURCE_BYTES` 默认值，宿主在读取前按 size 判定、流式超额即放弃）。
+  超限文件不读取、不进入 stat 门缓存；`unlimited` 模式也不再无限读入，
+  恶意仓库无法再用一个超大 `AGENTS.md` 撑爆宿主内存。
+- **闭合标签转义覆盖大小写与空白变体**（`src/engine/render.ts`）：
+  `escapeInstructionFrameBody` 由精确字面量替换改为 `/<\/\s*system-reminder\s*>/gi`，
+  `</SYSTEM-REMINDER>`、`</system-reminder >`、`</system-reminder\n>` 不再能提前
+  闭合外层框架。
+- **家目录判定改为大小写无关**（`src/engine/files.ts`）：`findProjectRoot`、
+  `discoverInstructionFiles` 原先用字符串全等比较家目录，Windows 路径大小写
+  不敏感，大小写变体下会把家目录当项目根并注入 `~/CLAUDE.md`。现统一走
+  `isHomeDirectory`（`path.relative` 判空，win32 大小写不敏感、POSIX 精确）。
+- **增量 agent-instructions 消息按 `changes` 收窄**（`src/engine/coordinator.ts`）：
+  基线消息回退为带替换引导语的完整基线；无 changes 回退全量；增量按 changes 收窄，
+  有 remove 且同批无未解析项时输出逐文件失效说明，不整条回退；同批出现未解析项时整条回退全量（即使也有 remove）；
+  无 remove 且没有任何可匹配变更或全部被过滤时才回退全量；`source` 账本字段不动。
+- **回读校验移到 rename 之前**（`src/engine/files.ts`）：校验对象改为临时文件，
+  失败时目标全局指令文件保持原内容，不再可能被半截内容覆盖。
+- **`truncateUtf8Safe` 不超过预算**（`src/engine/render.ts`）：提示语长度不小于
+  `maxBytes` 时退回无提示硬截断，修复产物反向超预算。
+- **`both` 偏好下注入判定与渲染同口径**（`src/engine/files.ts`）：空文件或不可读
+  文件不再被标成「已注入」。
+- **客户端保存回调读取最新状态**（`scripts/build-client.mjs`）：保存完成提示改由
+  `latestInfo()` 经 `props.readGlobal()` 同步读取 store 最新快照，不再使用点击时的
+  过期闭包；保存期间 textarea 禁用，防止在途草稿被服务端内容覆盖。
+- **客户端冲突态在磁盘回到加载时版本后解除**（`scripts/build-client.mjs`）：同一快照
+  再次到达时清除 `saveConflict` / `refreshPending` 锁定但保留未保存草稿，此前
+  「重新加载」拉回同一内容后界面永远停在冲突态、保存被永久禁用。
+- **客户端自动刷新不再静默覆盖未保存草稿**（`scripts/build-client.mjs`）：同一文件被
+  外部改动且草稿未保存时保留草稿并转为冲突态；「重新加载」按钮显式放弃草稿，
+  切换页签（用户已确认）照常应用新文件内容。
+- **客户端异步反馈改为常驻 live region**（`scripts/build-client.mjs`）：`role=status`
+  元素先于文案存在，读屏才能播报保存结果；空态保留一行占位而不是移出无障碍树。
+
+### Changed
+
+- **文档口径纠正与已知限制**（`CHANGELOG.md`、`docs/compatibility.md`、`CONTRIBUTING.md`、`README.md`、`README.zh-CN.md`）：Unreleased 函数名改为实际导出 `escapeInstructionFrameBody`，remove 语义改为逐文件失效说明（同批有未解析项时整条回退）；兼容文档明确 `test:integration` 串联两个进程内脚本（6+5 域）并非真实例验收；README 补充本轮行为、`maxBytes` 下限、去重/投递口径与已知限制，并补齐徽章、release-age、pack 与宿主状态机验证命令；CONTRIBUTING 说明权威宿主判定、真实状态机组合用例的宿主前提、CI 强制方式与 SemVer 发布门禁；兼容文档补充隔离实例手工验收环境与关键契约维护清单。
+- **测试与发布门禁加固**（`test/*`、`.github/workflows/ci.yml`）：新增官方 rc.4 真实状态机组合测试（缺失宿主受控 skip）与忠实假状态机常跑用例；新增 CHANGELOG Unreleased 一致性门禁；图标门禁校验 PNG 魔数/IHDR/尺寸/位深/颜色类型；客户端单测断言槽位注册 name/key/locale；远程协议单测用真实 `remoteMethods` 锁定三个方法及命名空间；CI 新增固定 `@deepseek-ai/dsh-app-boot@0.3.0-rc.4` 独立临时目录准备步骤与 `CTXLIFT_REQUIRE_HOST_BOOT` 的强制权威判定（缺宿主直接失败，不静默跳过）；CI/Publish 的 Node 版本由 22 升到 24，与 `engines.node` 下界一致。
+- **供应链年龄豁免清单改为生成并校验**（`scripts/generate-release-age-excludes.mjs`、`pnpm-workspace.yaml`、`test/release-gates.test.mjs`）：`pnpm-workspace.yaml` 补 `packages: ['.']`，`minimumReleaseAgeExclude` 由 `pnpm-lock.yaml` 实际解析的 `@deepseek-ai/*` 版本生成（`--check` 只校验且已接入单测），清单与锁文件不得多、不得漏。
+- **npm 发布清单补齐源码与兼容性文档**（`package.json`、`test/release-gates.test.mjs`）：`files` 增加 `src/` 与 `docs/`，sourcemap 引用的源码与 `docs/compatibility.md` 随包发布，tarball 清单门禁同时校验 sourcemap 目标存在。
+- **DSH 徽章显示规则**（`scripts/update-badges.mjs`）：闭区间上限为 `<=X.Y.99` 人工上界哨兵时归约为 `X.Y.x`，README 中英徽章由 `DSH-0.3.99` 更新为 `DSH-0.3.x`；`engines.dsh` 声明 `>=0.3.0-0 <=0.3.99` 未变。
+- **测试签名同步**（`test/files.test.mjs`、`test/engine-io.test.mjs`、`test/files_remote.test.mjs`、`test/save-race-child.mjs`）：`saveGlobalInstructionFile` 内部模块返回 Promise 后直接调用统一改 await/assert.rejects；engine-io 写坏回读校验 mock 限定临时文件，锁 token 回读复核保持有效。
+- **`maxBytes` 下限统一为 128**（`src/config.ts`）：`resolveConfig` 由 `> 0` 改为
+  `>= 128`。Config Schema 只声明字段、不做数值校验，`resolveConfig` 的 `>= 128`
+  守卫是唯一兜底下限（128 是渲染层最小可用预算）；低于 128 的手写/headless 配置
+  回退该层默认值（行为变化：此前 1–127 会被接受并在渲染层产生超预算产物）。
+- **开发依赖对齐 DSH 0.3.0-rc.4**：`@deepseek-ai/dsh-typert-protocol` 由
+  `0.3.0-rc.2` 升到 `0.3.0-rc.4`（以 `package.json` 为唯一事实来源）；无 API 迁移。
+- **开发依赖同步宿主工具链**：`@deepseek-ai/cordis` 由 `~4.2.0` 升到 `~4.2.1`、
+  `@deepseek-ai/schemastery` 由 `~3.20.0` 升到 `~3.20.1`、`@types/node` 由 `^26.6.5`
+  改为 `^24`（对齐 `engines.node` 的最低主版本线）。
+- **`dsh.client.inject` 对齐宿主平台模块表**：移出平台常驻的
+  `@deepseek-ai/dsh-client-ui-primitives`，补入 `@deepseek-ai/dsh-api-gateway`、
+  `@deepseek-ai/dsh-api-remotes`、`@deepseek-ai/dsh-client-ui-plugin-manager`、
+  `@deepseek-ai/dsh-client-ui-renderer`。
+- **`test:e2e` 脚本更名为 `test:integration`**：CI 与文档统一使用新名字。
+- **破坏性**：`engines.node` 由 `>=20.0.0` 收窄为 `^24.22.3 || >=26.13.1`，
+  Node 20/22 不再支持。
+
 ## [0.2.12] - 2026-12-15
 
 ### Changed
@@ -233,12 +318,16 @@
 
 ## [0.2.2] - 2026-11-13
 
+> 对账说明（2026-12-19）：该版本从未发布到 npm（npm 版本序列从 0.2.3 接续），也没有 `v0.2.2` tag；保留历史记录，不删段。
+
 ### Fixed
 
 - reject 守卫：决策被拒绝时不再对空 messages 崩溃，对齐官方 agent-instructions 的类型契约
 - 逐条消息去重：增量 delta 消息不再被整轮去重误伤，四层截断对增量消息同样生效
 
 ## [0.2.1] - 2026-10-31
+
+> 对账说明（2026-12-19）：有 `v0.2.1` tag，但 npm 上没有 0.2.1 版本（npm 序列从 0.2.3 开始）。
 
 ### Added
 
@@ -250,6 +339,8 @@
 - 未选中的历史参考图归档至 archive-icons
 
 ## [0.2.0] - 2026-10-31
+
+> 对账说明（2026-12-19）：有 `v0.2.0` tag，但 npm 上没有 0.2.0 版本（npm 序列从 0.2.3 开始）。
 
 ### Changed
 

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { resolveGlobalInstructionFile } from '../lib/engine/files.js'
+import { resolveGlobalInstructionFile, discoverInstructionFiles, clearInstructionFileCache } from '../lib/engine/files.js'
+import { renderGranularInstructionSet } from '../lib/engine/render.js'
+import { DEFAULT_CONFIG } from '../lib/config.js'
 
 /**
  * 编辑器侧的全局文件解析必须尊重用户的 globalPreference。
@@ -46,6 +48,48 @@ test('偏好 auto 且两份都在时优先 AGENTS.md', () => {
     assert.equal(path.basename(res.primaryPath), 'AGENTS.md')
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+/**
+ * both 偏好下 ~/.dsh 的 AGENTS.md 与 CLAUDE.md 都进入全局段。
+ * 两份内容相同时只应渲染一次（与 ~/.agents 去重同一语义），内容不同时各渲染一次。
+ */
+test('both 偏好下同内容的两份全局文件只渲染一次，不同内容各渲染一次', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxlift-pref-both-home-'))
+  const agentsHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxlift-pref-both-agents-'))
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxlift-pref-both-project-'))
+  try {
+    fs.mkdirSync(path.join(project, '.git'), { recursive: true })
+    const config = {
+      ...DEFAULT_CONFIG,
+      globalPreference: 'both',
+      globalPolicy: { mode: 'unlimited' }
+    }
+    const render = () =>
+      renderGranularInstructionSet(
+        discoverInstructionFiles(project, 'both', home, agentsHome),
+        config
+      ).fullPromptText
+
+    fs.writeFileSync(path.join(home, 'AGENTS.md'), 'SAME_GLOBAL_CONTENT\n', 'utf-8')
+    fs.writeFileSync(path.join(home, 'CLAUDE.md'), 'SAME_GLOBAL_CONTENT\n', 'utf-8')
+    const same = render()
+    assert.equal(
+      same.split('SAME_GLOBAL_CONTENT').length - 1,
+      1,
+      '同内容的两份全局文件只应渲染一次'
+    )
+
+    fs.writeFileSync(path.join(home, 'CLAUDE.md'), 'DIFFERENT_GLOBAL_CONTENT\n', 'utf-8')
+    const different = render()
+    assert.ok(different.includes('SAME_GLOBAL_CONTENT'))
+    assert.ok(different.includes('DIFFERENT_GLOBAL_CONTENT'), '内容不同时两份都必须渲染')
+  } finally {
+    clearInstructionFileCache()
+    for (const dir of [home, agentsHome, project]) {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   }
 })
 

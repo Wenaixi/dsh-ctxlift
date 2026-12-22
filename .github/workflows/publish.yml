@@ -17,7 +17,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # 与 ci.yml 一致：跑宿主支持的最低主版本。
+          node-version: 24
           registry-url: https://registry.npmjs.org
 
       - uses: pnpm/action-setup@v4
@@ -36,8 +37,24 @@ jobs:
       - name: 单元测试
         run: pnpm test
 
-      - name: 隔离环境全功能验收
-        run: pnpm test:e2e
+      - name: 进程内集成验收（e2e + verify-real-instance，均非真实例；真实例见 CLAUDE.md 第五节）
+        run: pnpm test:integration
+
+      - name: 校验 tag 与 package.json 版本一致
+        # 发布与 GitHub Release 都只从 package.json 取版本，从不看触发用的 tag。
+        # tag 打错（例如 v0.2.11 指向 0.2.12 的提交）会静默发出错误版本，必须先比对。
+        # workflow_dispatch 手动触发时 GITHUB_REF_TYPE 是 branch，不做比对。
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            EXPECTED="v$(node -p "require('./package.json').version")"
+            if [ "$GITHUB_REF_NAME" != "$EXPECTED" ]; then
+              echo "::error::tag $GITHUB_REF_NAME 与 package.json 版本不一致（应为 $EXPECTED）"
+              exit 1
+            fi
+            echo "tag $GITHUB_REF_NAME 与 package.json 版本一致"
+          else
+            echo "非 tag 触发（GITHUB_REF_TYPE=$GITHUB_REF_TYPE），跳过 tag 校验"
+          fi
 
       - name: 发布到 npm
         run: |

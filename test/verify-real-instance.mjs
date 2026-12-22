@@ -1,11 +1,11 @@
 /**
- * dsh-ctxlift 真实全新实例全功能自动化验收套件
- * 
+ * dsh-ctxlift 进程内全功能自动化验收套件（in-process full-feature suite）
+ *
  * 验证维度：
  * 1. RPC 远程服务：getGlobalInfo、switchGlobalFilename（只读无副作用）、saveGlobalContent（原子落盘）
  * 2. 四层独立策略：unlimited / truncate（UTF-8 安全截断） / disabled
  * 3. 协调器洋葱圈：官方消息精准替换、自主构造注入、source.changes 数组防御
- * 4. 架构重构特性：invalidateCache() 防配置回滚、SHA-1 复合指纹防误判、统一 resolveConfig
+ * 4. 架构重构特性：invalidateCache() 防配置回滚、SHA-256 复合指纹防误判、统一 resolveConfig
  * 5. Web 客户端产物：ModuleLoader 注册契约、显式保存草稿机制
  */
 
@@ -32,8 +32,16 @@ import { InstructionCoordinator } from '../lib/engine/coordinator.js';
 import { InstructionsGuardService } from '../lib/remote.js';
 
 console.log('===============================================================');
-console.log('🚀 [Real-Instance Acceptance] Starting Full Functional Suite');
+console.log('🚀 [In-Process Full-Feature Acceptance] Starting Suite');
 console.log('===============================================================\n');
+
+// 判据计数器：汇总行由它生成，而不是写死数字。每打印一条 ✔ 就加一，
+// 注释掉任何一条判据时汇总数会同步变化。
+let passedChecks = 0;
+function ok(label) {
+  passedChecks += 1;
+  console.log(`✔ ${label}`);
+}
 
 const tempSandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ctxlift-real-verify-'));
 const fakeHome = path.join(tempSandbox, '.dsh');
@@ -55,7 +63,7 @@ try {
   const initInfo = await service.getGlobalInfo();
   assert.equal(initInfo.exists, false);
   assert.equal(initInfo.activeFilename, 'AGENTS.md');
-  console.log('✔ [1.1] getGlobalInfo handles non-existent file cleanly');
+  ok('[1.1] getGlobalInfo handles non-existent file cleanly');
 
   // 1.2 switchGlobalFilename 只读选择：切到 CLAUDE.md，绝不自动落盘
   const switchRes = await service.switchGlobalFilename({ target: 'CLAUDE.md' });
@@ -63,7 +71,7 @@ try {
   assert.equal(switchRes.activeFilename, 'CLAUDE.md');
   assert.equal(switchRes.exists, false);
   assert.equal(fs.existsSync(path.join(fakeHome, 'CLAUDE.md')), false, '切换只读，不能碰磁盘');
-  console.log('✔ [1.2] switchGlobalFilename is strictly read-only with zero disk side-effects');
+  ok('[1.2] switchGlobalFilename is strictly read-only with zero disk side-effects');
 
   // 1.3 saveGlobalContent 保存创建文件
   const saveRes = await service.saveGlobalContent({
@@ -73,13 +81,13 @@ try {
   assert.equal(saveRes.ok, true);
   assert.ok(fs.existsSync(saveRes.path));
   assert.ok(saveRes.sizeBytes > 0);
-  console.log('✔ [1.3] saveGlobalContent atomically creates & persists global file');
+  ok('[1.3] saveGlobalContent atomically creates & persists global file');
 
   // 1.4 回读确认
   const reRead = await service.getGlobalInfo();
   assert.equal(reRead.exists, true);
   assert.ok(reRead.content.includes('这是由 Web 在线编辑器保存的内容'));
-  console.log('✔ [1.4] Global file content read back successfully');
+  ok('[1.4] Global file content read back successfully');
 
   // -------------------------------------------------------------------------
   // 2. 验证四层独立截断与 UTF-8 安全字符边界
@@ -118,7 +126,7 @@ try {
   assert.ok(globalItem.renderedBytes <= 150);
   assert.ok(!globalItem.content.includes('\uFFFD'), 'UTF-8 字符边界对齐，绝无乱码');
   assert.ok(globalItem.content.includes('[Workspace instruction truncated'));
-  console.log('✔ [2.1] Global policy truncated within 150 bytes with UTF-8 boundary safety');
+  ok('[2.1] Global policy truncated within 150 bytes with UTF-8 boundary safety');
 
   // 2.2 检查项目 CLAUDE 截断
   const claudeItem = rendered.files.find(f => f.category === 'project-claude');
@@ -127,20 +135,20 @@ try {
   assert.ok(claudeItem.renderedBytes <= 250);
   assert.ok(claudeItem.content.includes('HEAD_MARKER'), '头部关键标记保留');
   assert.ok(!claudeItem.content.includes('TAIL_MARKER'), '超出字节的尾部标记被切除');
-  console.log('✔ [2.2] Project CLAUDE truncated within 250 bytes (head kept, tail cut)');
+  ok('[2.2] Project CLAUDE truncated within 250 bytes (head kept, tail cut)');
 
   // 2.3 检查项目 AGENTS 不截断
   const agentsItem = rendered.files.find(f => f.category === 'project-agents');
   assert.ok(agentsItem);
   assert.equal(agentsItem.isTruncated, false);
   assert.equal(agentsItem.renderedBytes, agentsItem.originalBytes);
-  console.log('✔ [2.3] Project AGENTS unlimited policy preserves full text 100%');
+  ok('[2.3] Project AGENTS unlimited policy preserves full text 100%');
 
   // 2.4 检查子目录禁用
   const subItem = rendered.files.find(f => f.category === 'subdirectory');
   assert.equal(subItem, undefined, 'disabled 策略下的子目录文件必须完全排除');
   assert.ok(!rendered.fullPromptText.includes('子目录局部内容'), '禁用内容不出现在最终提示词中');
-  console.log('✔ [2.4] Subdirectories disabled policy completely excludes nested files');
+  ok('[2.4] Subdirectories disabled policy completely excludes nested files');
 
   // -------------------------------------------------------------------------
   // 3. 验证协调器洋葱圈拦截与生命周期
@@ -149,8 +157,16 @@ try {
   const coordinator = new InstructionCoordinator(testConfig, fakeHome);
 
   // 3.1 官方消息原地精准替换
+  // 项目夹具必须真的参与：写入唯一哨兵，只有 workingDirectory 把
+  // workspaceDir 解析到 fakeProject 时它才可能出现在注入文本里。
+  const projectSentinel = 'VERIFY-PROJECT-SENTINEL';
+  fs.writeFileSync(
+    path.join(fakeProject, 'CLAUDE.md'),
+    projectSentinel + '\n' + projectClaudeContent,
+    'utf-8'
+  );
   const officialPayload = {
-    agent: { cwd: fakeProject },
+    agent: { session: { id: 'verify-session' } },
     messages: [
       { role: 'user', content: '用户上文' },
       {
@@ -162,62 +178,105 @@ try {
     step: 1
   };
 
-  const decisionA = await coordinator.handlePreStep(officialPayload, async () => ({
-    messages: officialPayload.messages
-  }));
+  const decisionA = await coordinator.handlePreStep(
+    officialPayload,
+    async () => ({
+      messages: officialPayload.messages
+    }),
+    { get: () => fakeProject }
+  );
 
   const replacedMsg = decisionA.messages.find(m => m?.source?.kind === 'agent-instructions');
   assert.ok(replacedMsg);
   assert.ok(replacedMsg.content[0].text.includes('<system-reminder>'));
+  assert.ok(
+    replacedMsg.content[0].text.includes(projectSentinel),
+    '项目 CLAUDE.md 的哨兵必须出现在注入文本里，证明 fakeProject 真的参与了渲染'
+  );
   assert.ok(Array.isArray(replacedMsg.source.changes), 'changes 字段必须严格兜底为数组');
-  console.log('✔ [3.1] Official agent-instructions message replaced in-place with changes array guard');
+  ok('[3.1] Official agent-instructions message replaced in-place with changes array guard');
 
-  // 3.2 无官方指令消息时原样返回，不自主投递（注入通道归官方）
+  // 3.2 无官方指令消息时由插件用独立 ctxlift-instructions 追加替换基线
   //
-  // 历史：早期实现会在此时合成一条 baseline:true 的消息。13a5afd（对齐 0.2.2-rc.1）
-  // 删掉了这条路径——官方按 baselineIdentity 判定基线有效性，合成消息会被判为
-  // 过期基线并与官方竞争同一槽位，表现为指令重复或反复横跳。现行契约是
-  // 「注入通道归官方，ctxlift 只接管官方消息」，因此本断言按现行行为校正。
+  // 官方只跟踪 AGENTS.md；仅全局 CLAUDE.md 或配置热更新时官方没有任何消息。
+  // 旧实现此时原样返回导致模型收不到全局 CLAUDE 正文；现契约是：绝不伪造
+  // 官方 source.kind='agent-instructions' 账本，而是追加独立 ctxlift-instructions
+  // 替换基线，模型才能收到规则且不破坏官方状态机。
+  // 独立会话标识：插件级状态按 session 去重，沿用 3.1 的会话会让本节因「签名未变」
+  // 而不追加基线，断言就退化成空转。agent.cwd 是旧宿主的死字段，workspace 由
+  // 下面传入的 workingDirectory 服务决定。
   const cleanPayload = {
-    agent: { cwd: fakeProject },
+    agent: { cwd: fakeProject, session: { id: 'verify-clean-session' } },
     messages: [{ role: 'user', content: '用户单独消息' }],
     step: 1
   };
-  const decisionB = await coordinator.handlePreStep(cleanPayload, async () => ({
-    messages: cleanPayload.messages
-  }));
+  const decisionB = await coordinator.handlePreStep(
+    cleanPayload,
+    async () => ({
+      messages: cleanPayload.messages
+    }),
+    { get: () => fakeProject }
+  );
   assert.equal(
     decisionB.messages.filter((m) => m?.source?.kind === 'agent-instructions').length,
     0,
-    '无官方指令消息时不得自主投递'
+    '不得伪造官方 agent-instructions 消息'
   );
-  assert.equal(decisionB.messages.length, cleanPayload.messages.length, '消息条数不变');
+  const ownMessages = decisionB.messages.filter((m) => m?.source?.kind === 'ctxlift-instructions');
+  assert.equal(ownMessages.length, 1, '无官方指令消息时必须追加一条插件自有替换基线');
+  assert.ok(
+    ownMessages[0].content[0].text.includes('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.'),
+    '插件自有替换基线必须带替换引导语'
+  );
+  assert.ok(
+    ownMessages[0].content[0].text.includes(projectSentinel),
+    '本节必须把 workingDirectory 指到 fakeProject，让 3.1 写入的项目哨兵真的参与渲染'
+  );
+  assert.equal(decisionB.messages.length, cleanPayload.messages.length + 1, '只在原消息后追加一条自有基线');
   assert.equal(decisionB.messages[0].content, '用户单独消息', '既有消息原样保留');
-  console.log('✔ [3.2] Missing official message returns decision unchanged (no self-injection)');
+  ok('[3.2] Missing official message appends independent ctxlift-instructions baseline');
 
   // -------------------------------------------------------------------------
   // 4. 验证本次架构重构核心特性
   // -------------------------------------------------------------------------
   console.log('\n--- 4. Testing Architecture Deepening Enhancements ---');
 
-  // 4.1 invalidateCache() 显式失效缓存，保留活动动态配置
-  coordinator.updateConfig(resolveConfig({
-    globalPreference: 'agents',
-    globalPolicy: { mode: 'disabled' }, // 动态切为 disabled
-    projectClaudePolicy: { mode: 'disabled' },
-    projectAgentsPolicy: { mode: 'disabled' },
-    subdirectoriesPolicy: { mode: 'disabled' }
-  }));
-  const emptyRes = coordinator.getRenderedInstructions(fakeProject);
-  assert.equal(emptyRes.fullPromptText, '', '所有策略 disabled 时输出应为空');
+  // 4.1 invalidateCache() 必须真的让下一次读取看到磁盘新内容（不是空操作）
+  //
+  // 判据不能用「四层全 disabled → 输出为空」：空输出在缓存命中和失效后都一样，
+  // invalidateCache 即使被改成空函数也照样通过。这里用非空配置：
+  // 对项目文件做等长改写并把 mtime 还原成同一值，stat 门会认为文件没变、
+  // 继续复用旧内容；只有 invalidateCache 清掉两层缓存后才能读到新值。
+  coordinator.updateConfig(testConfig);
+  const cacheProbePath = path.join(fakeProject, 'CLAUDE.md');
+  const stableTime = new Date('2026-01-02T03:04:05.678Z');
+  fs.utimesSync(cacheProbePath, stableTime, stableTime);
+  const beforeInvalidate = coordinator.getRenderedInstructions(fakeProject);
+  assert.ok(beforeInvalidate.fullPromptText.includes('HEAD_MARKER'), '前置条件：HEAD_MARKER 必须在注入文本里');
+
+  const beforeText = fs.readFileSync(cacheProbePath, 'utf-8');
+  const rewrittenText = beforeText.replace('HEAD_MARKER', 'LIVE_MARKER'); // 11 字符换 11 字符
+  assert.equal(rewrittenText.length, beforeText.length, '等长改写：字节长度不变');
+  fs.writeFileSync(cacheProbePath, rewrittenText, 'utf-8');
+  fs.utimesSync(cacheProbePath, stableTime, stableTime); // 还原 mtime：stat 门必须判定「没变」
+
+  const cachedRes = coordinator.getRenderedInstructions(fakeProject);
+  assert.equal(
+    cachedRes.fullPromptText,
+    beforeInvalidate.fullPromptText,
+    '未失效前必须仍读到缓存旧值（否则本条无法证明 invalidateCache 的作用）'
+  );
 
   // 调用 invalidateCache()
   coordinator.invalidateCache();
-  const retainedRes = coordinator.getRenderedInstructions(fakeProject);
-  assert.equal(retainedRes.fullPromptText, '', 'invalidateCache 绝不回滚动态配置');
-  console.log('✔ [4.1] invalidateCache() purges cache while safely preserving runtime configuration');
+  const freshRes = coordinator.getRenderedInstructions(fakeProject);
+  assert.ok(freshRes.fullPromptText.includes('LIVE_MARKER'), 'invalidateCache 后必须读到磁盘新内容');
+  ok('[4.1] invalidateCache() really clears the render & stat-gate caches while preserving runtime configuration');
 
-  // 4.2 SHA-1 复合指纹在等长内容修改时灵敏失效
+  // 还原文件内容，避免影响后面的等长指纹用例
+  fs.writeFileSync(cacheProbePath, beforeText, 'utf-8');
+
+  // 4.2 SHA-256 复合指纹在等长内容修改时灵敏失效
   coordinator.updateConfig(testConfig);
   const beforeEdit = coordinator.getRenderedInstructions(fakeProject);
   
@@ -228,10 +287,10 @@ try {
   assert.equal(originText.length, modifiedText.length);
   fs.writeFileSync(targetClaudePath, modifiedText, 'utf-8');
 
-  // SHA-1 摘要会因为内容变动而改变，即使长度完全相同也强制重新渲染
+  // SHA-256 摘要会因为内容变动而改变，即使长度完全相同也强制重新渲染
   const afterEdit = coordinator.getRenderedInstructions(fakeProject);
-  assert.ok(afterEdit.fullPromptText.includes('NEW_MARKERS'), 'SHA-1 复合指纹捕获等长文本修改');
-  console.log('✔ [4.2] SHA-1 composite signature detects equal-length content edits reliably');
+  assert.ok(afterEdit.fullPromptText.includes('NEW_MARKERS'), 'SHA-256 复合指纹捕获等长文本修改');
+  ok('[4.2] SHA-256 composite signature detects equal-length content edits reliably');
 
   // -------------------------------------------------------------------------
   // 5. 验证 Web 客户端产物 ModuleLoader 契约
@@ -279,10 +338,10 @@ try {
   assert.ok(bundleCode.includes('"globalPreference":"auto"'));
   assert.ok(bundleCode.includes('"config.save"'));
   assert.ok(bundleCode.includes('"config.dirty"'));
-  console.log('✔ [5.1] Client bundle conforms 100% to ModuleLoader contract with dirty-checking draft');
+  ok('[5.1] Client bundle conforms 100% to ModuleLoader contract with dirty-checking draft');
 
   console.log('\n===============================================================');
-  console.log('🎉 ALL 5 MAJOR FUNCTIONAL DOMAINS & 12 CRITICAL CHECKS PASSED!');
+  console.log(`🎉 ALL 5 MAJOR FUNCTIONAL DOMAINS & ${passedChecks} CRITICAL CHECKS PASSED!`);
   console.log('===============================================================');
 } finally {
   try {

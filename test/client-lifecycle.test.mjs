@@ -53,8 +53,9 @@ function deferred() {
 function makeCtx() {
   const effects = [];
   let inactive = false;
-  // 真实 ConfigFormController.getSnapshot 返回 SnapshotStore 的稳定引用，
-  // 每次新建空对象会违背 uSES 缓存契约（挂载面板即无限重渲染）。
+  // 假 ConfigForm 的契约：getSnapshot 返回稳定引用、subscribe 返回取消函数。
+  // 这是「测试替身」自身的性质，其它客户端用例会隐式消费它；不单独设用例，
+  // 因为那只会验证替身自己，产品任何改动都不会让它变红。
   const snapshot = {};
   const listeners = new Set();
   const configForm = {
@@ -93,22 +94,12 @@ function makeCtx() {
   return {
     ctx,
     effects,
-    configForm,
     unload() {
       inactive = true;
       return effects.map((item) => item.dispose());
     }
   };
 }
-
-test('假 ConfigForm 的快照引用稳定，订阅可取消（uSES 契约）', () => {
-  const { configForm } = makeCtx();
-  assert.equal(configForm.getSnapshot(), configForm.getSnapshot(), 'getSnapshot 必须返回同一引用');
-  const received = [];
-  const unsubscribe = configForm.subscribe((value) => received.push(value));
-  assert.equal(typeof unsubscribe, 'function', 'subscribe 必须返回取消函数');
-  unsubscribe();
-});
 
 test('客户端 apply 先登记 effect 再 await $mount；卸载 disposer 等挂载完成后才撤销', async () => {
   const client = loadClient();
@@ -149,6 +140,24 @@ test('客户端 apply 先登记 effect 再 await $mount；卸载 disposer 等挂
 
   // 忠实语义下，await 之后的续体撞 INACTIVE_EFFECT，不会再新建 effect
   await applyingSettled;
+  assert.equal(effects.length, 3, '卸载后不得再登记新 effect');
+});
+
+test('挂载窗口内卸载（fiber.uid 置空）后 apply 安静收尾，不再新建 effect', async () => {
+  const client = loadClient();
+  const { ctx, effects, unload } = makeCtx();
+  // 真实宿主里 ctx.fiber 一定存在；卸载后 uid 变为 null。
+  ctx.fiber = { uid: 1 };
+  const gate = deferred();
+  ctx.remote = { $mount: () => gate.promise.then(() => () => {}) };
+
+  const applying = client.apply(ctx);
+  unload();
+  ctx.fiber.uid = null;
+  gate.resolve();
+
+  // 修复前：await 之后直接 ctx.effect(...)，在已卸载 fiber 上抛 INACTIVE_EFFECT。
+  await applying;
   assert.equal(effects.length, 3, '卸载后不得再登记新 effect');
 });
 

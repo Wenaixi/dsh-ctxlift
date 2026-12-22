@@ -1,6 +1,6 @@
 {
   "name": "dsh-ctxlift",
-  "version": "0.2.12",
+  "version": "0.3.0",
   "description": "精细控制全局与项目级 AGENTS.md / CLAUDE.md 注入截断的 DSH 插件，附 Web 端全局指令在线编辑器",
   "type": "module",
   "main": "lib/index.js",
@@ -28,6 +28,7 @@
   },
   "files": [
     "lib/",
+    "src/",
     "locale/",
     "cordis.patch.yml",
     "README.md",
@@ -35,6 +36,7 @@
     "LICENSE",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
+    "docs/",
     "dsh-ctxlift.png"
   ],
   "dsh": {
@@ -44,22 +46,25 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-primitives"
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings"
       ]
     },
     "manifestVersion": 1
   },
   "engines": {
-    "node": ">=20.0.0",
+    "node": "^24.22.3 || >=26.13.1",
     "dsh": ">=0.3.0-0 <=0.3.99"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-client.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs",
-    "test:e2e": "node test/e2e/isolated-real-acceptance.mjs"
+    "test": "pnpm build && node --test test/*.test.mjs",
+    "test:integration": "node test/e2e/isolated-real-acceptance.mjs && node test/verify-real-instance.mjs"
   },
   "keywords": [
     "dsh",
@@ -79,12 +84,13 @@
     "react": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/cordis": "~4.2.1",
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.4",
-    "@deepseek-ai/schemastery": "~3.20.0",
-    "@types/node": "^26.6.5",
+    "@deepseek-ai/schemastery": "~3.20.1",
+    "@types/node": "^24",
     "@types/react": "~19.3",
     "react": "^19.3.1",
+    "semver": "^7.8.5",
     "typescript": "^7.0.2"
   },
   "icon": "dsh-ctxlift.png"

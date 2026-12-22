@@ -19,7 +19,7 @@ DSH 宿主用 `@deepseek-ai/dsh-app-boot` 的 `evaluatePluginCompatibility` 判�
 新区间放行 0.3.0 的整条预发布线与正式版，到 `0.3.99` 为止；
 `0.3.0` 以下一切版本拒绝，`0.3.100`、`0.4.0` 起拒绝。下界 `-0` 是因为
 字面 `>=0.3.0` 在 `includePrerelease: true` 判定下会拒掉 `0.3.0-rc.2`
-（当前官方最新发布，实测），`-0` 表示 0.3.0 的全部预发布都算下界之内。
+（实测），`-0` 表示 0.3.0 的全部预发布都算下界之内。
 
 历史错误写法（实测，宿主判定同为 `includePrerelease: true`）：
 
@@ -29,7 +29,7 @@ DSH 宿主用 `@deepseek-ai/dsh-app-boot` 的 `evaluatePluginCompatibility` 判�
 - `<0.3.0`（宽松上界）：只放行预发布，实测**错误拒绝 `0.3.0` 正式版**；
 - 字面 `>=0.3.0`（无 `-0`）：实测**错误拒绝 `0.3.0-rc.2`**。
 
-预发布版本必须用 `semver.satisfies(range, { includePrerelease: true })` 才判得对。
+预发布版本必须用 `semver.satisfies(runtimeVersion, range, { includePrerelease: true })` 才判得对。
 
 ## 二、运行时版本从哪来
 
@@ -48,16 +48,19 @@ getDshRuntimeVersion() → new URL('../package.json', import.meta.url)
 | `agent/pre-step` 事件（prepend） | `@deepseek-ai/dsh-agent` | 洋葱圈最外层拦截，`await next()` 后改写官方注入的消息 | 稳定 |
 | `PreStepDecision` 两分支 | `@deepseek-ai/dsh-agent` | `{kind:'reject'}` 与 `{kind:'enter', messages}` 必须都守卫 | 稳定 |
 | `agent-instructions` 消息形状 | `@deepseek-ai/dsh-agent-instructions` | `content: [{type:'text'}]` + `source.kind === 'agent-instructions'` | 稳定 |
-| `ctx.get('workingDirectory')` | 宿主核心 | 取会话真实工作目录（不声明 inject，零阻碍激活） | 稳定 |
+| `ctx.get('workingDirectory')` / `ensure` | 宿主核心 | 取会话真实工作目录（不声明 inject，零阻碍激活）；有服务且有 agent 时解析失败原样透传官方决策 | 稳定 |
 
 **为什么用可选访问取 `workingDirectory` 而不是 `inject`**：`inject` 里缺任一服务会让整个 fiber 不激活，插件就完全不工作了。用 `ctx.get()` 读取可以做到「服务在就用，不在就降级」。
 
+有 `workingDirectory` 服务且有 agent 时，插件先 `get` 并要求返回真实存在的目录，否则走 `ensure`；仍拿不到有效目录、或出现非 `AbortError` 的异常时，原样透传官方决策，不回退到 `process.cwd()`，以免把宿主启动目录的规则注入会话。只有服务缺失或无 agent 时才以 `process.cwd()` 兜底；`AbortError` 继续上抛。远程执行主机（`workingDirectory.host(session)` 返回值非空）整链 bypass，项目指令由官方按远端文件系统处理。
+
 ## 四、升级宿主后的核验清单
 
-1. `npm run test:e2e` —— 隔离环境全功能验收（6 大功能域）
-2. `npm test` —— 单元测试全绿（含构造契约、接线、编辑器/引擎一致性回归）
-3. 真启动 web profile，确认无 `skipping profile bundle` / `disabling profile plugin`
+1. `pnpm test:integration` —— 进程内集成验收（串联 `test/e2e/isolated-real-acceptance.mjs` 6 大功能域与 `test/verify-real-instance.mjs` 5 大域；两者均为进程内，不是真实例验收；真实例验收见本文第六节的手工隔离步骤；脚本直接 import `lib/*`，改过源码先执行 `pnpm build`）
+2. `pnpm test` —— 单元测试全绿（含构造契约、接线、编辑器/引擎一致性回归）
+3. 用全新 `DSH_HOME`（如 `/tmp/dsh-verify-$(date +%s)`）派生隔离 profile 并启动，确认输出无 `skipping profile bundle` / `disabling profile plugin`（`incompatible`、`ERR_MODULE_NOT_FOUND` 同为 0）；验证目录用后即弃，不触碰正在服务的实例
 4. 打开设置面板，确认全局文件编辑器可读写（这一步验的是 RPC 与 remote 链路）
+5. `node scripts/update-badges.mjs --check` 与 `node scripts/generate-release-age-excludes.mjs --check` —— 徽章和供应链豁免清单分别与 `engines.dsh`、`pnpm-lock.yaml` 一致
 
 ## 五、已知的宿主行为差异
 
@@ -75,3 +78,36 @@ cordis 把 `config` 交给构造函数的**第二个参数**，第三参恒为 `
 - 只带 `cordis` peer 的旧包 → **闸门不看它，静默加载旧代码**，最难发现。
 
 处置：升级宿主后，把 profile 里不在安装侧依赖树中的官方包移除，让解析回落到安装侧。
+
+## 六、隔离实例验收环境（真实例，手工）
+
+真实例验收是手工步骤，两个进程内脚本（`test/e2e/isolated-real-acceptance.mjs` 与
+`test/verify-real-instance.mjs`）都不启动 DSH 实例。每个验收都使用全新的 `DSH_HOME`
+（如 `/tmp/dsh-verify-$(date +%s)`）派生隔离 profile，验证目录用后即弃，绝不触碰
+正在为用户服务的主实例（`~/.dsh`、桌面版或正在使用的 CLI / TUI 会话）。
+
+| profile | 形态 | 验收内容 |
+| --- | --- | --- |
+| `test-ctxlift-real` | 全新隔离实例（junction 直通当前工作区） | `--dump-config` 命中 `# == dsh-ctxlift`；真机冷装配与元数据解析 |
+| `test-ctxlift` | Web | Web 卡片、RPC、HMR 与设置面板交互 |
+| `ctxlift-headless` | Headless | 真实会话中 agent 步骤的洋葱圈截断与多策略注入 |
+
+## 七、关键契约维护清单
+
+以下契约改动时需同步维护本文档与 `CONTRIBUTING.md`：
+
+- **Config 可缺省**：插件不导出 `Config` 时，宿主只是没有 settings 命名空间和自动生成的配置卡，插件照常加载（cordis 的 `resolveConfig` 在运行时没有 `Config` 时原样返回配置）。
+- **全字段 volatile**：所有配置字段都是 `.volatile()` 且不给 Schema 默认值，「未配置」与「显式写入」可区分。
+- **RPC 自动发现**：宿主 RPC 端点由 `ctx.plugin(TypertRemoteService 子类)` 自动发现；客户端必须显式 `ctx.remote.$mount(...)` 自己的描述符，宿主只挂载内置官方贡献。
+- **只读选择无副作用**：`switchGlobalFilename` 是纯只读操作，绝不写占位文件。
+- **全局文件防篡改**：在正式环境跑测试前必须备份并校验全局指令文件，测试后还原。
+
+## 八、已知限制
+
+- **远程执行主机**：`workingDirectory.host(session)` 返回主机时，插件本机的文件发现不适用，原样透传官方 `agent-instructions` 消息；远程项目指令不经过本插件的截断策略。
+- **自定义项目根标记**：寻根只按官方默认的 `.git` 标记，未读取宿主解析出的自定义 `projectRootMarkers`。
+- **缓存失效白名单**：主动失效只覆盖 `write` / `edit` / `apply_patch` / `bash` / `pwsh` 与写类 `str_replace_editor`（`view` 除外）；未知、MCP、自定义工具在文件 mtime 与大小都不变时不触发失效。
+- **会话状态**：插件级会话签名只保存在进程内存中（上限 256 个会话）；宿主重启或插件重载后，依赖插件独立投递的会话会再得到一条幂等替换基线。历史旧 token 不物理擦除。
+- **保存锁边界**：锁只协调本插件的保存，不守锁的外部写者仍可与最终 rename 竞争；崩溃遗留的 `.takeover-*` claim 不自动回收；PID 复用或跨主机共享 `DSH_HOME` 会影响陈旧锁判定。
+- **单文件上限**：超过 1 MiB 的指令文件不读取（`unlimited` 同样跳过）；超过上限的现有全局文件在编辑器中标记为不可读且不允许保存覆盖。
+- **未自动验证的范围**：`pnpm test`、`pnpm test:integration` 均为进程内测试，不启动真实 DSH 实例、浏览器或 Typert 网关；真实 React 19 渲染/HMR、读屏播报、真实隔离实例与 CI Runner 环境不在这些本地命令的覆盖内。

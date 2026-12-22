@@ -50,70 +50,41 @@ export interface GranularInstructionsConfig {
 /** 默认配置：全局不截断，项目层按 64KB / 32KB 截断 */
 export declare const DEFAULT_CONFIG: GranularInstructionsConfig;
 /**
- * 宿主可见的配置 Schema。四个 policy 是对象 volatile 字段，globalPreference 是标量 volatile。
- * 对象整体 volatile 会在解析时给整个子树包一层访问器（.get() 返回用户写下的对象字面量），
- * 引擎侧用 unwrapConfig 取出归一配置，与手写 resolveConfig 的校验完全一致。
+ * 合法值白名单与字节下限只在这里定义一次。
+ *
+ * 客户端构建脚本（scripts/build-client.mjs）会把这些常量原样内嵌进
+ * lib/client.js 的面板归一化逻辑：面板展示的值必须与宿主引擎 resolveConfig
+ * 实际采用的值一致，否则界面会把一个引擎并不使用的非法值当成生效值展示。
+ * 两侧共用同一份常量，任何一侧想加值都必须同时改到这里。
+ */
+export declare const VALID_MODES: readonly TruncateMode[];
+export declare const VALID_PREFERENCES: readonly GlobalFilePreference[];
+/** 截断预算的最小值：低于它连提示语都放不下（渲染层最小可用预算）。 */
+export declare const MIN_MAX_BYTES = 128;
+/**
+ * 宿主可见的配置 Schema：五个字段一律用 Schema.any() 做纯类型宽容声明。
+ *
+ * 为什么不在这里内嵌 union / natural() 的数值下限校验：宿主 Loader 在插件激活前
+ * 就会拿这份 Schema 校验 cordis.patch.yml 里的值，非法值直接抛 ValidationError，
+ * 插件连同错误处理与配置卡片一起消失，resolveConfig 的逐层回退根本不可达。
+ * 这些字段都是可被用户手改的跨端 volatile 数据，Schema 只负责声明「存在这些
+ * 可写字段」，合法性判定与归一化统一由 resolveConfig 承担（config.md 第九节）。
+ *
+ * 不使用 Schema.transform 做自愈：跨端 Schema 序列化会丢掉 transform 回调
+ * （dsh-superpower 已实测），浏览器侧拿到的 Schema 就失去自愈语义。
  */
 export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
-    globalPreference: Schema<"agents" | "auto" | "both" | "claude", "agents" | "auto" | "both" | "claude", "volatile">;
-    globalPolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
-    projectClaudePolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
-    projectAgentsPolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
-    subdirectoriesPolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
+    globalPreference: Schema<any, any, "volatile">;
+    globalPolicy: Schema<any, any, "volatile">;
+    projectClaudePolicy: Schema<any, any, "volatile">;
+    projectAgentsPolicy: Schema<any, any, "volatile">;
+    subdirectoriesPolicy: Schema<any, any, "volatile">;
 }>>, Schemastery.ObjectT<NoInfer<{
-    globalPreference: Schema<"agents" | "auto" | "both" | "claude", "agents" | "auto" | "both" | "claude", "volatile">;
-    globalPolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
-    projectClaudePolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
-    projectAgentsPolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
-    subdirectoriesPolicy: Schema<NoInfer<Schemastery.ObjectS<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, NoInfer<Schemastery.ObjectT<NoInfer<{
-        mode: Schema<"disabled" | "truncate" | "unlimited", "disabled" | "truncate" | "unlimited", "plain">;
-        maxBytes: Schema<number, number, "plain">;
-    }>>>, "volatile">;
+    globalPreference: Schema<any, any, "volatile">;
+    globalPolicy: Schema<any, any, "volatile">;
+    projectClaudePolicy: Schema<any, any, "volatile">;
+    projectAgentsPolicy: Schema<any, any, "volatile">;
+    subdirectoriesPolicy: Schema<any, any, "volatile">;
 }>>, "plain">;
 /**
  * apply 收到的配置类型。运行时 volatile 字段实际是带 .get() 的访问器对象，

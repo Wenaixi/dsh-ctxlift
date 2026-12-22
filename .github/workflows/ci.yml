@@ -17,7 +17,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # 跑宿主支持的最低主版本：engines.node 的下界就在 24 线上。
+          node-version: 24
 
       - uses: pnpm/action-setup@v4
         with:
@@ -30,10 +31,58 @@ jobs:
         run: pnpm typecheck
 
       - name: 构建
-        run: pnpm build
+        # 先清空 lib：diff 只看得见已跟踪文件，源文件删除后遗留的旧产物会被漏掉。
+        run: rm -rf lib && pnpm build
+
+      - name: 提交的构建产物与源码一致
+        # lib/ 已提交且是 main/exports 入口，build 会整体覆盖它。
+        # 这一步把覆盖后的结果与 HEAD 比对，产物滞后于源码时立即变红。
+        # 排除 sourcemap：它内嵌源文件路径，跨平台（反斜杠/行尾）会产生噪声差异。
+        run: git add --intent-to-add lib && git diff --exit-code --ignore-cr-at-eol -- lib ':!lib/*.map' ':!lib/**/*.map'
 
       - name: 单元测试
         run: pnpm test
 
-      - name: 隔离环境全功能验收
-        run: pnpm test:e2e
+      - name: 准备宿主 rc.4 权威判定与真实状态机包（固定版本，独立临时目录）
+        # host-state-machine 需要同一前缀下的 dsh-agent-instructions 与 cosmokit；
+        # cosmokit 钉在 1.10.1，与 pnpm-lock.yaml 解析出的版本一致，避免裸装漂移。
+        run: npm install --prefix "$RUNNER_TEMP/dsh-host" --no-save --no-package-lock --ignore-scripts @deepseek-ai/dsh-app-boot@0.3.0-rc.4 @deepseek-ai/dsh-agent-instructions@0.3.0-rc.4 @deepseek-ai/cosmokit@1.10.1
+
+      - name: 宿主 evaluatePluginCompatibility 真实执行（禁止跳过）
+        env:
+          DSH_APP_BOOT: "${{ runner.temp }}/dsh-host/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js"
+          CTXLIFT_REQUIRE_HOST_BOOT: '1'
+        run: node --test --test-name-pattern="宿主 evaluatePluginCompatibility" test/engines-range.test.mjs
+
+      - name: 真实宿主状态机组合用例（禁止跳过）
+        env:
+          DSH_APP_BOOT: "${{ runner.temp }}/dsh-host/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js"
+          CTXLIFT_REQUIRE_HOST_BOOT: '1'
+        run: node --test test/host-state-machine.test.mjs
+
+      - name: 徽章与 engines.dsh 一致
+        # 徽章是给人看的兼容性承诺，必须与 package.json 的 engines.dsh 同源。
+        run: node scripts/update-badges.mjs --check
+
+      - name: 待发布 tarball 清单完整
+        # files 白名单漏项时 CI 仍会全绿，只有发布后才发现缺文件。
+        # 这里直接对 npm 真实打出的清单做断言，而不是对 package.json 里的字段。
+        run: |
+          npm pack --dry-run --json > pack-manifest.json
+          node --input-type=module - <<'EOF'
+          import { readFileSync } from 'node:fs';
+          const [manifest] = JSON.parse(readFileSync('pack-manifest.json', 'utf8'));
+          const files = new Set(manifest.files.map((f) => f.path));
+          const required = ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'README.zh-CN.md', 'dsh-ctxlift.png'];
+          const missing = required.filter((p) => !files.has(p));
+          if (![...files].some((p) => /^locale\/.+\.json$/.test(p))) missing.push('locale/*.json');
+          if (missing.length > 0) {
+            console.error('::error::待发布 tarball 缺少: ' + missing.join(', '));
+            process.exit(1);
+          }
+          console.log('待发布 tarball 清单完整（' + files.size + ' 个文件）');
+          EOF
+          rm -f pack-manifest.json
+
+      - name: 进程内集成验收（e2e + verify-real-instance，均非真实例；真实例见 CLAUDE.md 第五节）
+        run: pnpm test:integration

@@ -37,6 +37,34 @@ export interface RenderResult {
 /** 截断时附加的提示文案 */
 const TRUNCATE_NOTICE = '[Workspace instruction truncated: showing first bytes within byte budget]';
 
+/** 框架标准引导语（与官方 agent-instructions 的 AGENT_INSTRUCTIONS_INTRO 同义）。 */
+const AGENT_INSTRUCTIONS_INTRO =
+  'The following workspace instructions may be relevant to your work. Use them as guidance when applicable. ' +
+  'More specific instructions take precedence over broader ones. ' +
+  'They do not override system, developer, or direct user instructions.';
+
+/**
+ * 官方基线替换引导语（agent-instructions/src/render.ts:21-24）。
+ *
+ * 宿主在重铺基线时用它告诉模型「此前所有工作区指令基线都作废」，模型才会
+ * 停止沿用历史里的旧指令。本插件整条替换基线消息的 content，必须保留它。
+ */
+export const BASELINE_REPLACEMENT_INTRO =
+  'This complete workspace instruction baseline replaces all earlier workspace instruction baselines.';
+
+/**
+ * 转义一切会被解析成框架闭合标签的形态：大小写任意、标签名前后允许空白。
+ *
+ * 只替换精确小写字面量时，`</SYSTEM-REMINDER>`、`</system-reminder >`、
+ * `</system-reminder\n>` 都会原样穿过，提前闭合外层框架，后续内容退化成
+ * 普通用户消息。函数在模块级导出，是因为截断与拼装两处都要用它，且
+ * 截断必须发生在转义之后（转义会改变字节数，先截断再转义必然超预算）。
+ * 对已转义文本再次调用是幂等的（转义产物不再匹配该正则）。
+ */
+export function escapeInstructionFrameBody(text: string): string {
+  return text.replace(/<\/\s*system-reminder\s*>/gi, '&lt;/system-reminder&gt;');
+}
+
 /**
  * 按 UTF-8 字符边界安全截断，避免切断多字节字符产生乱码
  * 当前固定保留开头、截断尾部；如需头部优先可在此扩展
@@ -57,6 +85,14 @@ export function truncateUtf8Safe(
 
   const noticeText = notice ? `\n${notice}\n` : '';
   const noticeBuffer = Buffer.from(noticeText, 'utf-8');
+
+  // 提示语自身就不小于预算时，任何带提示的产物都必然超预算（实测
+  // maxBytes=10 时提示语 33 字节）。此时退回无提示的硬截断，复用同一
+  // UTF-8 边界逻辑，保证返回值永远不超过 maxBytes。
+  if (noticeBuffer.byteLength >= maxBytes) {
+    return truncateUtf8Safe(text, maxBytes);
+  }
+
   const allowedBytes = Math.max(0, maxBytes - noticeBuffer.byteLength);
 
   if (allowedBytes === 0) {
@@ -91,6 +127,10 @@ export function truncateUtf8Safe(
 
 /**
  * 按单层策略处理一个指令文件
+ *
+ * 转义先于截断：框架闭合标签的转义会把 16 到 22 字节的标签换成更长的实体，
+ * 若先按 maxBytes 截断再在拼装处转义，最终注入量会显著超出用户设定的预算，
+ * renderedBytes 也会低报。maxBytes 是对用户的预算承诺，必须约束最终产物。
  */
 export function processFileWithPolicy(
   file: InstructionFileItem,
@@ -100,7 +140,10 @@ export function processFileWithPolicy(
     return null;
   }
 
+  // originalBytes 永远是原始文件内容的字节数，与后续转义/截断无关。
   const rawBytes = Buffer.byteLength(file.content, 'utf-8');
+  const escaped = escapeInstructionFrameBody(file.content);
+  const escapedBytes = Buffer.byteLength(escaped, 'utf-8');
 
   if (policy.mode === 'unlimited') {
     return {
@@ -108,36 +151,49 @@ export function processFileWithPolicy(
       displayPath: file.displayPath,
       category: file.category,
       originalBytes: rawBytes,
-      renderedBytes: rawBytes,
+      renderedBytes: escapedBytes,
       isTruncated: false,
-      content: file.content
+      content: escaped
     };
   }
 
   const maxBytes = policy.maxBytes ?? 65536;
-  if (rawBytes <= maxBytes) {
+  if (escapedBytes <= maxBytes) {
     return {
       path: file.path,
       displayPath: file.displayPath,
       category: file.category,
       originalBytes: rawBytes,
-      renderedBytes: rawBytes,
+      renderedBytes: escapedBytes,
       isTruncated: false,
-      content: file.content
+      content: escaped
     };
   }
 
-  const { text, isTruncated } = truncateUtf8Safe(file.content, maxBytes, TRUNCATE_NOTICE);
+  const { text, isTruncated } = truncateUtf8Safe(escaped, maxBytes, TRUNCATE_NOTICE);
 
   return {
     path: file.path,
     displayPath: file.displayPath,
     category: file.category,
     originalBytes: rawBytes,
+    // 最终文本就是即将注入的 content：字节账必须按它算，不能按截断前的值。
     renderedBytes: Buffer.byteLength(text, 'utf-8'),
     isTruncated,
     content: text
   };
+}
+
+/** 渲染选项 */
+export interface RenderOptions {
+  /**
+   * 用官方「本基线替换此前全部基线」的引导语。
+   *
+   * 官方只在 replacePreviousBaseline 时使用它（agent-instructions/src/render.ts:307-321），
+   * 但消息的 source.baseline 已足以标识「这是一条基线」；本插件对基线消息统一
+   * 使用该引导语，让模型知道历史里的旧基线不再有效。
+   */
+  replacementBaseline?: boolean;
 }
 
 /**
@@ -145,7 +201,8 @@ export function processFileWithPolicy(
  */
 export function renderGranularInstructionSet(
   files: InstructionFileItem[],
-  config: GranularInstructionsConfig
+  config: GranularInstructionsConfig,
+  options?: RenderOptions
 ): RenderResult {
   const getPolicy = (category: InstructionFileCategory): FilePolicyConfig => {
     switch (category) {
@@ -161,37 +218,51 @@ export function renderGranularInstructionSet(
   };
 
   const processedList: TruncatedFileResult[] = [];
+  const seenSamePolicy = new Set<string>();
 
   for (const file of files) {
     const policy = getPolicy(file.category);
     const result = processFileWithPolicy(file, policy);
     if (result && result.content.trim().length > 0) {
+      // 同目录 + 同有效策略 + 同 trim 内容只保留先到的一份（AGENTS.md 优先）；
+      // 跨策略或跨目录不得折叠。全局项同样参与：both 偏好下 ~/.dsh 的
+      // AGENTS.md 与 CLAUDE.md 内容相同只应渲染一次（与 1b 的去重语义一致），
+      // 而 ~/.dsh 与 ~/.agents 是两个不同目录，不会互相吞掉。
+      const normalizedDisplay = file.displayPath.replace(/\\/g, '/');
+      const slash = normalizedDisplay.lastIndexOf('/');
+      const directory = slash < 0 ? '.' : normalizedDisplay.slice(0, slash);
+      const effectiveMax = policy.mode === 'truncate' ? (policy.maxBytes ?? 65536) : '';
+      const dedupeKey = `${directory}\0${policy.mode}\0${effectiveMax}\0${file.content.trim()}`;
+      if (seenSamePolicy.has(dedupeKey)) continue;
+      seenSamePolicy.add(dedupeKey);
       processedList.push(result);
     }
   }
 
   if (processedList.length === 0) {
+    const emptyText = options?.replacementBaseline
+      ? `<system-reminder>\n${BASELINE_REPLACEMENT_INTRO} No workspace instructions are active.\n</system-reminder>`
+      : '';
     return {
       files: [],
-      fullPromptText: '',
-      totalBytes: 0
+      fullPromptText: emptyText,
+      totalBytes: Buffer.byteLength(emptyText, 'utf-8')
     };
   }
 
-  // 指令正文里的闭合标签必须先转义，否则用户文件里只要出现字面量
-  // `</system-reminder>`（讨论本插件、粘贴官方模板、记录 DSH 架构都很常见），
-  // 就会提前闭合外层框架，后续内容被当成普通用户消息——模型侧的指令层级
-  // 被破坏，是一个真实的提示注入面。官方 agent-instructions 也做同样处理。
-  const escapeFrameBody = (text: string): string =>
-    text.replaceAll('</system-reminder>', '&lt;/system-reminder&gt;');
+  const intro = options?.replacementBaseline
+    ? `${BASELINE_REPLACEMENT_INTRO} ${AGENT_INSTRUCTIONS_INTRO}`
+    : AGENT_INSTRUCTIONS_INTRO;
 
+  // 指令正文在 processFileWithPolicy 里已先转义后截断；这里对 displayPath 与
+  // content 再转义一次是幂等的，只为兜住任何未经该入口的调用方。
   const sections = processedList.map((f) => {
-    return `Instructions from: ${escapeFrameBody(f.displayPath)}\n\n${escapeFrameBody(f.content.trim())}`;
+    return `Instructions from: ${escapeInstructionFrameBody(f.displayPath)}\n\n${escapeInstructionFrameBody(f.content.trim())}`;
   });
 
   const fullPromptText = [
     '<system-reminder>',
-    'The following workspace instructions may be relevant to your work. Use them as guidance when applicable. More specific instructions take precedence over broader ones. They do not override system, developer, or direct user instructions.',
+    intro,
     '',
     sections.join('\n\n'),
     '</system-reminder>'

@@ -13,6 +13,36 @@ test('写文件工具的 exec.name 触发失效', () => {
   assert.equal(shouldInvalidateCache({ name: 'write' }), true)
   assert.equal(shouldInvalidateCache({ name: 'edit' }), true)
   assert.equal(shouldInvalidateCache({ name: 'apply_patch' }), true)
+  assert.equal(shouldInvalidateCache({ name: 'bash' }), true, 'bash 重定向/脚本可改指令文件，必须失效')
+  assert.equal(shouldInvalidateCache({ name: 'pwsh' }), true, 'pwsh 可改指令文件，必须失效')
+  // 官方 dsh-tool-str-replace-editor 注册的就是这个 name（含 create / str_replace / insert）。
+  // 漏掉它时，用它改 AGENTS.md / CLAUDE.md 不会触发失效，且完全不报错。
+  assert.equal(shouldInvalidateCache({ name: 'str_replace_editor' }), true)
+})
+
+test('str_replace_editor 只读 view 不清缓存，写类命令仍触发失效', () => {
+  assert.equal(
+    shouldInvalidateCache({ name: 'str_replace_editor', arguments: { command: 'view' } }),
+    false,
+    '只读 view 不得清全进程缓存'
+  )
+  assert.equal(
+    shouldInvalidateCache({ name: 'str_replace_editor', arguments: { command: 'str_replace' } }),
+    true
+  )
+  assert.equal(
+    shouldInvalidateCache({ name: 'str_replace_editor', arguments: { command: 'create' } }),
+    true
+  )
+  assert.equal(
+    shouldInvalidateCache({ name: 'str_replace_editor', arguments: { command: 'insert' } }),
+    true
+  )
+  assert.equal(
+    shouldInvalidateCache({ name: 'str_replace_editor', arguments: {} }),
+    true,
+    'arguments 缺 command 时保守失效'
+  )
 })
 
 test('读类工具不触发失效', () => {

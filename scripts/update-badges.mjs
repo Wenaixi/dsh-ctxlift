@@ -13,6 +13,8 @@
 // 例如 `<0.3.0` -> `0.3.x`（上界自身参与判定，0.3 的预发布算最高支持代）。
 // 带 `-0` 的排他上界会把该版全部预发布排除在外，这时才退回上一代：
 // `<0.3.0-0` -> `0.2.x`。
+// 闭区间上限 `<=X` 原样显示 X；唯一例外是 `<=X.Y.99` 这一人工上界哨兵，
+// 归约成 `X.Y.x`（对外承诺的是整条线，而不是 99 号补丁）。
 // 没有上限时如实显示 `>=A`，而不是假装有上限。
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -26,6 +28,8 @@ const root = dirname(fileURLToPath(import.meta.url)) + '/..';
  * 三种形态，按优先级：
  *   1. 闭区间上限 `<=X`：X 就是「支持的最高版本」，原样显示。这是首选写法——
  *      它把「实测到哪一版为止」说得最清楚，而 `<0.3.0` 这种只看主次版本。
+ *      例外：`<=X.Y.99` 是「整条 X.Y 线」的人工上界哨兵（拒绝 X.Y.100 与下一主版本），
+ *      归约成 `X.Y.x`，对外承诺的是整条线而不是 99 号补丁。
  *   2. 开区间上限 `<X.Y.Z`：归约成该系列。
  *      - 不带预发布段（`<0.3.0`）：上界自身参与判定，0.3.0 的预发布可装，所以是 `0.3.x`；
  *      - 带预发布段（`<0.3.0-0`）：该版全部预发布被排除，最高支持代是上一代，即 `0.2.x`。
@@ -34,8 +38,13 @@ const root = dirname(fileURLToPath(import.meta.url)) + '/..';
 export function badgeText(enginesDsh) {
   if (typeof enginesDsh !== 'string' || enginesDsh.trim() === '') return null;
   // 1. `<=0.2.3-alpha.4` 这类闭区间：直接就是最能说明问题的那个版本号
-  const inclusive = enginesDsh.match(/<=\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/);
-  if (inclusive) return inclusive[1];
+  const inclusive = enginesDsh.match(/<=\s*(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?/);
+  if (inclusive) {
+    const [, major, minor, patch] = inclusive;
+    // `<=X.Y.99` 是整条 X.Y 线的人工上界哨兵，对外承诺整条线而非具体补丁号
+    if (patch === '99') return `${major}.${minor}.x`;
+    return enginesDsh.match(/<=\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/)[1];
+  }
   // 2. 取排他上限：`<0.3.0` / `<0.3.0-0`
   const upper = enginesDsh.match(/<(\d+)\.(\d+)\.\d+(-[0-9A-Za-z.-]+)?/);
   if (upper) {

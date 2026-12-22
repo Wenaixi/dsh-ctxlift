@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { badgeText } from '../scripts/update-badges.mjs';
 
 /**
@@ -31,29 +32,17 @@ function readRange() {
 }
 
 /**
- * 取 semver 实现：优先用全局 DSH 自带的那份（与宿主同一份判定代码），
- * 取不到时退回本仓依赖树，再取不到则用内联实现。
- * CI 上没有全局 DSH，走内联分支，语义与 semver 7 对简单比较器完全一致。
+ * 取 semver 实现：用本仓 devDependencies 里与宿主同主版本的那份 semver。
+ * 取不到时退回内联实现（CI 上必须能取到，否则权威判定就只剩手写复刻）。
  */
 function loadSemver() {
-  // CI 上没有全局 DSH，走的是内联分支。用它跑一遍可以确认两条路径判定一致。
+  // 强制内联分支：用于确认两条路径判定一致。
   if (process.env.CTXLIFT_FORCE_INLINE_SEMVER === '1') return null;
-  const candidates = [
-    'C:/Users/Administrator/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh/node_modules/semver',
-    'semver',
-  ];
-  for (const id of candidates) {
-    try {
-      const req = createRequire(import.meta.url);
-      const resolved = id.startsWith('/') || /^[A-Za-z]:/.test(id) ? id : req.resolve(id);
-      if (id.startsWith('/') || /^[A-Za-z]:/.test(id)) {
-        if (!fs.existsSync(path.join(id, 'package.json'))) continue;
-      }
-      const mod = req(resolved);
-      if (typeof mod?.satisfies === 'function') return mod;
-    } catch {
-      // 换下一个候选
-    }
+  try {
+    const mod = createRequire(import.meta.url)('semver');
+    if (typeof mod?.satisfies === 'function') return mod;
+  } catch {
+    // 依赖未安装：退回内联实现
   }
   return null;
 }
@@ -130,6 +119,52 @@ const includePrerelease = { includePrerelease: true };
 const satisfies = (version, range) =>
   semver ? semver.satisfies(version, range, includePrerelease) : inlineSatisfies(version, range);
 
+/**
+ * 内联回退必须与真实 semver 判定一致。
+ *
+ * loadSemver() 只在 CTXLIFT_FORCE_INLINE_SEMVER=1 时返回 null，而仓里没有任何地方
+ * 设置它，内联比较器因此从未被真实执行过；两份实现一旦漂移不会被任何用例发现。
+ * 这里绕过环境开关直接取真实 semver，对同一张版本表逐项对照。
+ */
+test('内联 semver 回退与真实 semver 判定逐项一致', (t) => {
+  let real;
+  try {
+    real = createRequire(import.meta.url)('semver');
+  } catch {
+    real = undefined;
+  }
+  if (typeof real?.satisfies !== 'function') {
+    t.skip('semver 未安装，无法对照内联实现');
+    return;
+  }
+  const versions = [
+    '0.3.0-alpha.1',
+    '0.3.0-rc.1',
+    '0.3.0-rc.2',
+    '0.3.0',
+    '0.3.99',
+    '0.2.3-alpha.4',
+    '0.2.2-rc.5',
+    '0.3.100',
+    '0.4.0'
+  ];
+  const ranges = [
+    '>=0.3.0-0 <=0.3.99',
+    '>=0.3.0 <=0.3.99',
+    '>=0.3.0-0 <0.3.0',
+    '>=0.2.2-rc.1 <=0.3.0-rc.1'
+  ];
+  for (const range of ranges) {
+    for (const version of versions) {
+      assert.equal(
+        inlineSatisfies(version, range),
+        real.satisfies(version, range, includePrerelease),
+        version + ' 在 ' + range + ' 下的内联判定必须与真实 semver 一致'
+      );
+    }
+  }
+});
+
 /** 声明本身必须是新区间，且不得钉死在比 0.3.99 更低的版本上。 */
 test('engines.dsh 声明为 >=0.3.0-0 <=0.3.99', () => {
   const range = readRange();
@@ -176,13 +211,44 @@ test('下界 -0 与上界 <=0.3.99 的判别点（守住这条回归）', () => 
 });
 
 /**
- * 权威判定：直接问宿主自己的 evaluatePluginCompatibility，不另写一套 semver。
- * 本机有全局 DSH 时跑真实函数；CI 上没有该包，跳过（内联断言已覆盖同一语义）。
+ * 找宿主 dsh-app-boot 入口：优先环境变量 DSH_APP_BOOT，其次按平台在常见
+ * 全局安装根下找（与 searchfuse 的 loadHostCompatGate 同思路）。
+ * 绝不硬编码某一台机器的路径，否则换台机器就静默失效。
  */
-test('宿主 evaluatePluginCompatibility 对同一声明给出相同判定', async () => {
-  const bootPath = 'C:/Users/Administrator/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js';
-  if (!fs.existsSync(bootPath)) return; // CI 无全局 DSH，跳过（node:test 中 return 即视为通过）
-  const { evaluatePluginCompatibility } = await import('file:///' + bootPath);
+function findHostBootPath() {
+  const fromEnv = process.env.DSH_APP_BOOT;
+  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
+
+  const relative = path.join(
+    '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'lib', 'index.js'
+  );
+  const roots = [];
+  if (process.platform === 'win32' && process.env.APPDATA) {
+    roots.push(path.join(process.env.APPDATA, 'npm', 'node_modules'));
+  }
+  roots.push('/usr/lib/node_modules', '/usr/local/lib/node_modules');
+  for (const root of roots) {
+    const candidate = path.join(root, relative);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+/**
+ * 权威判定：直接问宿主自己的 evaluatePluginCompatibility，不另写一套 semver。
+ * 本机有 DSH 安装时跑真实函数；没有时必须 t.skip，让报告如实显示 skipped。
+ * 普通 return 在 node:test 里记为通过，CI 上这条断言从未执行却一直显示绿色。
+ */
+test('宿主 evaluatePluginCompatibility 对同一声明给出相同判定', async (t) => {
+  const bootPath = findHostBootPath();
+  if (!bootPath) {
+    if (process.env.CTXLIFT_REQUIRE_HOST_BOOT === '1') {
+      assert.fail('CTXLIFT_REQUIRE_HOST_BOOT=1 但找不到可用宿主，权威判定不得跳过');
+    }
+    t.skip('本机没有可用的 DSH 安装，宿主判定无法验证');
+    return;
+  }
+  const { evaluatePluginCompatibility } = await import(pathToFileURL(bootPath).href);
   const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf-8'));
   const accept = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.99'];
   const reject = ['0.2.3-alpha.4', '0.2.2-rc.5', '0.3.100', '0.4.0'];
@@ -194,12 +260,46 @@ test('宿主 evaluatePluginCompatibility 对同一声明给出相同判定', asy
   }
 });
 
-test('徽章文本把 <=0.3.99 原样显示为 0.3.99', () => {
-  assert.equal(badgeText('>=0.3.0-0 <=0.3.99'), '0.3.99');
+/**
+ * 徽章必须与声明同源：engines.dsh 放行整条 0.3 线，徽章就显示 `0.3.x`。
+ * `0.3.99` 只是拒绝 `0.3.100` 与 `0.4.0` 的人工上界哨兵，不是对外承诺的具体补丁号。
+ * 非 99 的真实闭区间仍原样显示，用来证明例外分支没有被写宽。
+ */
+test('徽章文本把 <=0.3.99 这一人工上界归约为 0.3.x', () => {
+  assert.equal(badgeText('>=0.3.0-0 <=0.3.99'), '0.3.x');
+  // 例外只针对 99 哨兵：真实精确闭区间必须原样显示
+  assert.equal(badgeText('>=0.3.0-0 <=0.3.0-rc.4'), '0.3.0-rc.4');
+  assert.equal(badgeText('>=0.3.0-0 <=0.3.1'), '0.3.1');
   // 历史写法：宽松上界归约为该系列，带 -0 的排他上界退回上一代
   assert.equal(badgeText('>=0.2.2-rc.1 <0.3.0'), '0.3.x');
   assert.equal(badgeText('>=0.2.2-rc.1 <0.3.0-0'), '0.2.x');
   assert.equal(badgeText('>=0.2.2-rc.1'), '0.2.2-rc.1+');
+});
+
+/**
+ * Node 运行面门禁：插件只可能运行在 DSH 宿主里，所以 Node 区间必须与宿主一致。
+ *
+ * 宿主（deepseek-harness/package.json）声明 `^24.22.3 || >=26.13.1`。
+ * 曾声明 `>=20` 而 CI 只在 22 上跑：最低支持版本从未被验证，等于凭空承诺。
+ * @types/node 若比最低支持主版本新（曾为 ^26），26 才有的 API 能通过类型检查，
+ * 却在受支持的 24 上运行期才崩。CI 必须跑区间下界所在的主版本（24）。
+ */
+test('engines.node 对齐宿主区间，CI 跑最低主版本，@types/node 不超前', () => {
+  const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf-8'));
+  assert.equal(pkg.engines?.node, '^24.22.3 || >=26.13.1', 'engines.node 必须与 DSH 宿主的 Node 区间一致');
+  assert.equal(
+    pkg.devDependencies?.['@types/node'],
+    '^24',
+    '@types/node 必须停在最低支持主版本，否则超前 API 会通过类型检查',
+  );
+  for (const file of ['.github/workflows/ci.yml', '.github/workflows/publish.yml']) {
+    const yaml = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf-8');
+    const versions = [...yaml.matchAll(/node-version:\s*['"]?([^'"\s]+)['"]?/g)].map((m) => m[1]);
+    assert.ok(versions.length > 0, file + ' 必须声明 node-version');
+    for (const v of versions) {
+      assert.equal(v, '24', file + ' 必须跑最低支持主版本 24，实际为 ' + v);
+    }
+  }
 });
 
 /**

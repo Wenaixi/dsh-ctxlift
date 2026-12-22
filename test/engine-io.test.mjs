@@ -32,15 +32,22 @@ function makeProject() {
   return dir;
 }
 
-/** 包装 readFileSync 只为计数；不改写行为。 */
-function countReads(targetPath) {
-  const original = fs.readFileSync;
+/**
+ * 包装 readSync 只为计数；不改写行为。
+ *
+ * 必须包 readSync 而不是 readFileSync：指令文件的读取链是
+ * openSync → fstatSync → readSync（files.ts 的 readInstructionFile），
+ * 全链没有 readFileSync。包错函数时计数器恒为 0，stat 门被删也不会变红。
+ */
+function countReads() {
+  const original = fs.readSync;
   const state = { count: 0 };
-  fs.readFileSync = function patched(file, ...rest) {
-    if (String(file) === String(targetPath)) state.count += 1;
-    return original.call(fs, file, ...rest);
+  fs.readSync = function patched(...args) {
+    const n = original.apply(fs, args);
+    if (n > 0) state.count += 1;
+    return n;
   };
-  state.restore = () => { fs.readFileSync = original; };
+  state.restore = () => { fs.readSync = original; };
   return state;
 }
 
@@ -61,7 +68,7 @@ test('S2-1 内容未变时不整读，变化时（含等长改写）必须重读
     const first = coordinator.getRenderedInstructions(project);
     assert.ok(first.fullPromptText.includes('版本一'), '首次读取必须拿到真实内容');
 
-    const counter = countReads(globalPath);
+    const counter = countReads();
     try {
       // 第二次：文件一个字都没动 → 不该整读全文
       const second = coordinator.getRenderedInstructions(project);
@@ -70,8 +77,10 @@ test('S2-1 内容未变时不整读，变化时（含等长改写）必须重读
 
       // 等长改写 + mtime 推进 → 必须重读并反映新内容
       rewriteSameLength(globalPath, '# 版本二\n');
+      const beforeRewrite = counter.count;
       const third = coordinator.getRenderedInstructions(project);
       assert.ok(third.fullPromptText.includes('版本二'), '外部等长改写必须被感知');
+      assert.ok(counter.count > beforeRewrite, '等长改写后必须重新整读（计数必须推进）');
     } finally {
       counter.restore();
     }
@@ -126,19 +135,68 @@ test('S2-2 workingDirectory 以 get 优先，ensure 只在 get 为空时兜底',
   }
 });
 
-test('S3-5 落盘后必须回读校验：写歪了要报错，不能静默成功', () => {
+test('S3-5b 回读校验逐字节比较：等长中段损坏也必须报错，目标文件不被覆盖', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxlift-readback-mid-'));
+  const original = fs.writeFileSync;
+  const targetPath = path.join(home, 'AGENTS.md');
+  const originalContent = '# 用户原有内容，任何失败都不能覆盖它\n';
+  fs.writeFileSync(targetPath, originalContent, 'utf-8');
+
+  // 全 ASCII 长内容：字符数等于字节数，中段损坏点稳稳落在首尾 64 字符之外。
+  const payload = '# header\n' + 'x'.repeat(300) + '\n';
+  try {
+    fs.writeFileSync = function patched(file, data, ...rest) {
+      if (typeof data === 'string' && data.length > 200) {
+        const middle = Math.floor(data.length / 2);
+        // 等长改写：总长度、前 64 与后 64 字符全部保持不变。
+        data = data.slice(0, middle) + (data[middle] === 'X' ? 'Y' : 'X') + data.slice(middle + 1);
+      }
+      return original.call(fs, file, data, ...rest);
+    };
+    await assert.rejects(
+      saveGlobalInstructionFile('AGENTS.md', payload, home),
+      /verify|mismatch|不一致|回读/i,
+      '等长中段损坏必须被逐字节回读校验抓住'
+    );
+    assert.equal(
+      fs.readFileSync(targetPath, 'utf-8'),
+      originalContent,
+      '校验失败绝不能覆盖目标文件'
+    );
+  } finally {
+    fs.writeFileSync = original;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('S3-5 落盘后必须回读校验：写歪了要报错，不能静默成功', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxlift-readback-'));
   const original = fs.writeFileSync;
+  const targetPath = path.join(home, 'AGENTS.md');
+  const originalContent = '# 用户原有内容，绝不能被半截写入覆盖\n';
+  // 先写目标原内容（此时尚未打补丁），模拟用户已有一份全局指令
+  fs.writeFileSync(targetPath, originalContent, 'utf-8');
   try {
-    // 模拟「写下去的内容不完整」：rename 成功、stat 也拿得到 size，但内容被截断
+    // 模拟「写下去的内容不完整」：只截断临时文件写入，锁 token 写入必须保持完整，
+    // 否则会被锁内 token 回读复核正确拦截（那是另一条保护，不是回读校验的测试目标）。
     fs.writeFileSync = function patched(file, data, ...rest) {
-      const text = typeof data === 'string' ? data.slice(0, Math.max(1, data.length - 3)) : data;
+      const text =
+        typeof file === 'string' && file.includes('.tmp-') && typeof data === 'string'
+          ? data.slice(0, Math.max(1, data.length - 3))
+          : data;
       return original.call(fs, file, text, ...rest);
     };
-    assert.throws(
-      () => saveGlobalInstructionFile('AGENTS.md', '完整内容必须逐字节落盘\n', home),
+    await assert.rejects(
+      saveGlobalInstructionFile('AGENTS.md', '完整内容必须逐字节落盘\n', home),
       /verify|mismatch|不一致|回读/i,
       '写入内容与回读不一致时必须抛错'
+    );
+    // 回读校验发生在 rename 之前：失败时目标文件必须保持原内容，
+    // 而不是被半截内容覆盖（原实现先 rename 后校验，这里会读到截断文本）。
+    assert.equal(
+      fs.readFileSync(targetPath, 'utf-8'),
+      originalContent,
+      '校验失败绝不能覆盖目标文件'
     );
   } finally {
     fs.writeFileSync = original;
@@ -149,7 +207,7 @@ test('S3-5 落盘后必须回读校验：写歪了要报错，不能静默成功
   const okHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxlift-readback-ok-'));
   try {
     const text = '# 正常写入\n第二行\n';
-    const res = saveGlobalInstructionFile('AGENTS.md', text, okHome);
+    const res = await saveGlobalInstructionFile('AGENTS.md', text, okHome);
     assert.equal(res.ok, true);
     assert.equal(res.sizeBytes, Buffer.byteLength(text, 'utf-8'));
     assert.equal(fs.readFileSync(path.join(okHome, 'AGENTS.md'), 'utf-8'), text);

@@ -6,11 +6,20 @@
  */
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { Context } from '@deepseek-ai/cordis';
-import type { GlobalFilePreference } from './config.js';
+import type { FilePolicyConfig, GlobalFilePreference } from './config.js';
 import { type GlobalFileResolution, type SaveGlobalFileResult } from './engine/files.js';
 export interface SaveGlobalPayload {
     filename: 'AGENTS.md' | 'CLAUDE.md';
     content: string;
+    /**
+     * 编辑器加载（或上次保存成功）时目标内容的 SHA-1，来自 GlobalFileResolution.contentHash。
+     *
+     * 提供时宿主在落盘前重读磁盘并比对：不一致说明另一个窗口已改过该文件，
+     * 本次保存被拒绝（返回 conflict:true），磁盘保持对方版本，用户的草稿不丢。
+      * 可选：不带它的旧客户端对普通可读目标仍按无条件写入处理；超限、非普通
+      * 文件或不可读目标始终拒绝覆盖。
+     */
+    baseHash?: string;
 }
 export interface SwitchGlobalPayload {
     target: 'AGENTS.md' | 'CLAUDE.md';
@@ -48,6 +57,14 @@ export interface InstructionsGuardOptions {
     customDshHome?: string;
     /** 全局文件偏好读取器；必须在每次调用时现读，以跟随宿主的配置热更新。 */
     getPreference?: () => GlobalFilePreference;
+    /**
+     * 全局层策略读取器；同样现读。
+     *
+     * 编辑器判断「页签这份文件引擎加载了没有」必须与渲染层同口径：
+     * 全局层 disabled（或 truncate 且预算非正）时，文件存在也不会被注入。
+     * 缺省返回 undefined 表示不过滤，保持旧构造方式的行为。
+     */
+    getGlobalPolicy?: () => FilePolicyConfig | undefined;
 }
 /**
  * 指令守卫宿主服务。
@@ -57,6 +74,8 @@ export declare class InstructionsGuardService extends TypertRemoteService {
     private readonly customDshHome?;
     /** 全局文件偏好；由 apply 传入，供编辑器侧解析与引擎实际加载保持一致。 */
     private readonly getPreference;
+    /** 全局层策略；由 apply 传入，判定注入清单时与渲染层同口径。 */
+    private readonly getGlobalPolicy;
     constructor(ctx: Context, options?: InstructionsGuardOptions | string, getPreference?: () => GlobalFilePreference);
     /**
      * 读取全局指令文件元数据与内容
