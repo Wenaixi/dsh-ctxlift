@@ -37,4 +37,5 @@
 
 - 版本号遵循 SemVer。发布由 tag（`v*`）触发 `.github/workflows/publish.yml`，先确保版本号已在 `package.json` 中更新并写入 `CHANGELOG.md`。
 - 发布前跑完整门禁：`pnpm typecheck`、`pnpm build`、`pnpm test`、`pnpm test:integration`、`node scripts/update-badges.mjs --check`、`node scripts/generate-release-age-excludes.mjs --check`、`npm pack --dry-run --json`。
+- 双包名同源发布：同一版本同时发布 `dsh-ctxlift` 与 `@wenaixi/dsh-ctxlift`（`scripts/pack-variant.mjs` 生成 scoped 变体，`scripts/check-variant-tarball.mjs` 自检包名/寻址字段）；CI 与 `publish.yml` 在主包之前预检变体 tarball，变体保持 patch id / NS 为 `dsh-ctxlift` 稳定。
 - 含破坏性变更时不能按 patch 发布：仓库发布门禁要求 `CHANGELOG.md` 的 `[Unreleased]` 段首写出「下一版：X.Y.Z」，且 `X.Y.Z` 必须比当前版本递增 minor 或 major，例如 `engines.node` 收窄、停止支持 Node 20/22 这类变更。

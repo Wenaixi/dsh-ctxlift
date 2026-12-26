@@ -11,6 +11,12 @@
 
 - 暂无未发布变更。当前保存回调使用 `latestInfo()`，同步快照来自 `readGlobal`；指令转义导出为 `escapeInstructionFrameBody`，remove/set/replace 语义见 0.3.0。
 
+## [0.4.1] - 2026-12-26
+
+### Added
+
+- **双包名同源发布**：同一份代码与版本同时发布 `dsh-ctxlift` 与 scoped 别名 `@wenaixi/dsh-ctxlift`；新增 `scripts/pack-variant.mjs`、`scripts/check-variant-tarball.mjs` 与 `test/pack-variant.test.mjs`。变体只改写 `package.json` name、`cordis.patch.yml` 的 name 与客户端包名派生值（loader id / `PKG`），稳定配置寻址 `id` 与命名空间 `NS` 保持 `dsh-ctxlift`；同一 profile 只能安装其中一个包名，已有配置可无损切换。CI 与 `publish.yml` 在主包发布前预检变体 tarball，并独立幂等发布 scoped 变体；README 两版与 CONTRIBUTING 同步安装/发布说明。
+
 ## [0.4.0] - 2026-12-26
 
 ### Changed

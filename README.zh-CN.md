@@ -37,11 +37,15 @@
 
 需要 DSH 运行时（`npm i -g @deepseek-ai/dsh`）。以下示例使用 `web` profile，请替换为你自己的 profile 名。
 
+同一份代码与版本同时发布为 `dsh-ctxlift` 和 scoped 别名 `@wenaixi/dsh-ctxlift`，同一 profile 二选一安装即可（不要同时装两个）。
+
 ```bash
 # 安装（自动 HMR 热重载）
 dsh plugin --profile <profile> add dsh-ctxlift
+# 或使用 scoped 别名（代码与版本完全相同）
+dsh plugin --profile <profile> add @wenaixi/dsh-ctxlift
 
-# 卸载
+# 卸载（使用实际安装的包名）
 dsh plugin --profile <profile> remove dsh-ctxlift
 
 # 查看装配树

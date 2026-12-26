@@ -84,5 +84,13 @@ jobs:
           EOF
           rm -f pack-manifest.json
 
+      - name: 双包名变体 tarball 预检
+        # 同一源码发布 dsh-ctxlift 与 @wenaixi/dsh-ctxlift；主包发布前先验变体，
+        # 避免只发出一个包名或变体寻址字段漂移。
+        run: |
+          set -euo pipefail
+          TGZ=$(node scripts/pack-variant.mjs @wenaixi/dsh-ctxlift | tail -1)
+          node scripts/check-variant-tarball.mjs "$TGZ" @wenaixi/dsh-ctxlift dsh-ctxlift
+
       - name: 进程内集成验收（e2e + verify-real-instance，均非真实例；真实例见 CLAUDE.md 第五节）
         run: pnpm test:integration

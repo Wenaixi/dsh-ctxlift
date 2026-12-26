@@ -37,11 +37,15 @@ The official `agent-instructions` plugin gives the user-global chain and the pro
 
 Requires the DSH runtime (`npm i -g @deepseek-ai/dsh`). Examples use the `web` profile; substitute your own profile name.
 
+The same code and version are published under both `dsh-ctxlift` and the scoped alias `@wenaixi/dsh-ctxlift`; choose one name per profile (do not install both).
+
 ```bash
 # Install (automatic HMR reload)
 dsh plugin --profile <profile> add dsh-ctxlift
+# Or the scoped alias (identical code and version)
+dsh plugin --profile <profile> add @wenaixi/dsh-ctxlift
 
-# Remove
+# Remove (use the name you installed)
 dsh plugin --profile <profile> remove dsh-ctxlift
 
 # Inspect composed patch tree

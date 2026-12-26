@@ -56,6 +56,16 @@ jobs:
             echo "非 tag 触发（GITHUB_REF_TYPE=$GITHUB_REF_TYPE），跳过 tag 校验"
           fi
 
+      - name: 预检 scoped 变体 tarball
+        id: variant_precheck
+        # 同一份源码双包名同源发布：先构建并自检真实变体 tarball，主包尚未发出；
+        # 预检失败不会形成半发布，后面复用同一 tarball 发布 scoped 变体。
+        run: |
+          set -euo pipefail
+          TGZ=$(node scripts/pack-variant.mjs @wenaixi/dsh-ctxlift | tail -1)
+          node scripts/check-variant-tarball.mjs "$TGZ" @wenaixi/dsh-ctxlift dsh-ctxlift
+          echo "tgz=$TGZ" >> "$GITHUB_OUTPUT"
+
       - name: 发布到 npm
         run: |
           VERSION=$(node -p "require('./package.json').version")
@@ -76,6 +86,32 @@ jobs:
           fi
           echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
           npm publish --access public
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: 发布 scoped 变体包到 npm
+        # 双包名同源发布：dsh-ctxlift 与 @wenaixi/dsh-ctxlift 内容一致、版本同号。
+        # 幂等判据独立于主包：主包已发布而变体未发布时仍要补发。
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          PUBLISHED=""
+          if PUBLISHED_JSON=$(npm view "@wenaixi/dsh-ctxlift@$VERSION" version --json 2>/dev/null); then
+            PUBLISHED=$(printf '%s' "$PUBLISHED_JSON" | tr -d '"[:space:]')
+          fi
+          if [ "$PUBLISHED" = "$VERSION" ]; then
+            echo "@wenaixi/dsh-ctxlift@$VERSION 已发布，跳过"
+            exit 0
+          fi
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::缺少 NPM_TOKEN，无法发布" >&2
+            exit 1
+          fi
+          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
+          TGZ="${{ steps.variant_precheck.outputs.tgz }}"
+          test -f "$TGZ"
+          echo "变体 tarball: $TGZ"
+          npm publish "$TGZ" --access public --registry https://registry.npmjs.org
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
