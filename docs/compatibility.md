@@ -14,12 +14,12 @@ DSH 宿主用 `@deepseek-ai/dsh-app-boot` 的 `evaluatePluginCompatibility` 判�
 - `@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 这类前缀不符的 peer **完全不参与判定**；
 - 缺 `engines.dsh` 不等于「被放行」，而是换成 peer 口径——若 peer 里写的是 `"*"` 这种恒真值，等于零校验。
 
-本插件声明 `engines.dsh: ">=0.3.0-0 <=0.3.99"`，因此判定只看这一条，与 peer 无关。
+本插件声明 `engines.dsh: ">=0.4.0-alpha.1 <=0.4.99"`，因此判定只看这一条，与 peer 无关。
 
-新区间放行 0.3.0 的整条预发布线与正式版，到 `0.3.99` 为止；
-`0.3.0` 以下一切版本拒绝，`0.3.100`、`0.4.0` 起拒绝。下界 `-0` 是因为
-字面 `>=0.3.0` 在 `includePrerelease: true` 判定下会拒掉 `0.3.0-rc.2`
-（实测），`-0` 表示 0.3.0 的全部预发布都算下界之内。
+该区间只放行 0.4 线：从 `0.4.0-alpha.1` 起（含 alpha、rc 与正式版）到 `0.4.99` 为止；
+`0.4.0-alpha.1` 以下的一切版本、旧 0.3 线（含 `0.3.0-rc.4`）以及 `0.5.0` 起均拒绝。
+下界必须写 `-alpha.1` 而不能写 `>=0.4.0`：字面 `>=0.4.0` 在 `includePrerelease: true`
+判定下会拒掉 `0.4.0-alpha.1`（与旧线字面 `>=0.3.0` 拒掉 `0.3.0-rc.2` 是同一类错误）。
 
 历史错误写法（实测，宿主判定同为 `includePrerelease: true`）：
 

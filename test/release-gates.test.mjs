@@ -403,19 +403,19 @@ test('17. ci.yml 的产物对账覆盖未跟踪文件、排除全部 map，且�
   assert.ok(diffLine.includes("':!lib/*.map'"), '必须排除顶层 lib/*.map');
   assert.ok(diffLine.includes("':!lib/**/*.map'"), '必须排除嵌套 lib/**/*.map');
   assert.match(ci, /rm -rf lib && pnpm build/, '构建前必须清空 lib，否则遗留产物比对不到');
-  // B-F05：CI 必须用固定 rc.4 宿主包真实执行权威兼容判定，不能依赖 runner 碰巧带宿主。
+  // B-F05：CI 必须用固定 0.4.0-alpha.1 宿主包真实执行权威兼容判定，不能依赖 runner 碰巧带宿主。
   for (const token of [
     'DSH_APP_BOOT',
     'CTXLIFT_REQUIRE_HOST_BOOT',
-    '@deepseek-ai/dsh-app-boot@0.3.0-rc.4',
+    '@deepseek-ai/dsh-app-boot@0.4.0-alpha.1',
     'test/engines-range.test.mjs'
   ]) {
     assert.ok(ci.includes(token), `ci.yml 必须包含权威宿主判定要素: ${token}`);
   }
   assert.match(
     ci,
-    /--ignore-scripts @deepseek-ai\/dsh-app-boot@0\.3\.0-rc\.4/,
-    'CI 必须固定版本安装 rc.4 宿主包且不执行安装脚本'
+    /--ignore-scripts @deepseek-ai\/dsh-app-boot@0\.4\.0-alpha\.1/,
+    'CI 必须固定版本安装 0.4.0-alpha.1 宿主包且不执行安装脚本'
   );
 });
 

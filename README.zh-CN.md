@@ -115,7 +115,7 @@ npm pack --dry-run --json                              # 只查看发布清单�
 
 两个验收脚本都在当前进程内运行，并由 `pnpm test:integration` 串联：import `lib/*`、在临时沙盒里构造 `Context`，不会启动任何 DSH 实例；它们不会自动构建，改动源码后要先 `pnpm build`。真实例验收是手工步骤，在隔离实例（`test-ctxlift-real` / `test-ctxlift` / `ctxlift-headless`）中进行，见 [`docs/compatibility.md`](./docs/compatibility.md) 第六节。
 
-宿主相关检查按环境条件执行：`test/engines-range.test.mjs` 在本机装有宿主或设置 `DSH_APP_BOOT` 时用真实 DSH 判定；`test/host-state-machine.test.mjs` 在官方 rc.4 组合包可用时运行真实状态机用例，缺失时跳过这部分而忠实假状态机用例始终运行。CI 会把固定的 rc.4 包含装进临时前缀并设置 `CTXLIFT_REQUIRE_HOST_BOOT=1`，此时缺宿主直接失败，不会静默跳过。
+宿主相关检查按环境条件执行：`test/engines-range.test.mjs` 在本机装有宿主或设置 `DSH_APP_BOOT` 时用真实 DSH 判定；`test/host-state-machine.test.mjs` 在官方 0.4.0-alpha.1 组合包可用时运行真实状态机用例，缺失时跳过这部分而忠实假状态机用例始终运行。CI 会把固定的 0.4.0-alpha.1 包含装进临时前缀并设置 `CTXLIFT_REQUIRE_HOST_BOOT=1`，此时缺宿主直接失败，不会静默跳过。
 
 ## 已知限制
 
@@ -130,7 +130,7 @@ npm pack --dry-run --json                              # 只查看发布清单�
 ## 兼容性
 
 - Node ^24.22.3 || >=26.13.1（与 DSH 宿主一致）
-- DSH 运行时 `>=0.3.0-0 <=0.3.99`
+- DSH 运行时 `>=0.4.0-alpha.1 <=0.4.99`
 - pnpm >= 9（lockfile v9）
 
 ## 许可证

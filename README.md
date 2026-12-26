@@ -117,7 +117,7 @@ npm pack --dry-run --json                              # inspect the publish man
 
 Both acceptance scripts run in-process and are chained by `pnpm test:integration`: they import `lib/*` and build a `Context` inside a temp sandbox, and never start a DSH instance; run `pnpm build` first after changing source files because these scripts do not rebuild. Real-instance acceptance is a manual step on isolated profiles (`test-ctxlift-real` / `test-ctxlift` / `ctxlift-headless`), documented in [`docs/compatibility.md`](./docs/compatibility.md) section 6.
 
-Host-related checks are conditional by design: `test/engines-range.test.mjs` uses a real DSH host when one is installed or `DSH_APP_BOOT` points to it; `test/host-state-machine.test.mjs` runs the official rc.4 package combination when available and skips those cases when it is missing, while always running its fake-state-machine cases. CI installs the pinned rc.4 packages into a temporary prefix and sets `CTXLIFT_REQUIRE_HOST_BOOT=1` so a missing host fails instead of silently skipping.
+Host-related checks are conditional by design: `test/engines-range.test.mjs` uses a real DSH host when one is installed or `DSH_APP_BOOT` points to it; `test/host-state-machine.test.mjs` runs the official 0.4.0-alpha.1 package combination when available and skips those cases when it is missing, while always running its fake-state-machine cases. CI installs the pinned 0.4.0-alpha.1 packages into a temporary prefix and sets `CTXLIFT_REQUIRE_HOST_BOOT=1` so a missing host fails instead of silently skipping.
 
 ## Known limitations
 
@@ -132,7 +132,7 @@ Host-related checks are conditional by design: `test/engines-range.test.mjs` use
 ## Compatibility
 
 - Node ^24.22.3 || >=26.13.1 (same range as the DSH host)
-- DSH runtime `>=0.3.0-0 <=0.3.99`
+- DSH runtime `>=0.4.0-alpha.1 <=0.4.99`
 - pnpm >= 9 (lockfile v9)
 
 ## License

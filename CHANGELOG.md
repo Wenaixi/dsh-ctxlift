@@ -11,6 +11,18 @@
 
 - 暂无未发布变更。当前保存回调使用 `latestInfo()`，同步快照来自 `readGlobal`；指令转义导出为 `escapeInstructionFrameBody`，remove/set/replace 语义见 0.3.0。
 
+## [0.4.0] - 2026-12-26
+
+### Changed
+
+- **破坏性变更 — DSH 兼容区间收窄到 0.4 线**：`engines.dsh` 由 `>=0.3.0-0 <=0.3.99` 改为 `>=0.4.0-alpha.1 <=0.4.99`，移除旧 0.3 线支持；peerDependencies 的 `@deepseek-ai/cordis` / `@deepseek-ai/schemastery` 对齐宿主随带的 `^4.2.2-alpha.4` / `^3.20.2-alpha.4`，`@deepseek-ai/dsh-typert-protocol` 收窄为 `>=0.4.0-alpha.1 <=0.4.99`。
+- **开发依赖对齐 0.4.0-alpha.1**：devDependencies 升级 `@deepseek-ai/dsh-typert-protocol@0.4.0-alpha.1`、`@deepseek-ai/cordis@~4.2.2-alpha.4`、`@deepseek-ai/schemastery@~3.20.2-alpha.4`。
+- **文档、门禁与 CI 同步 0.4**：README、兼容性文档与 CONTRIBUTING 的宿主支持区间更新为 `>=0.4.0-alpha.1 <=0.4.99`；CI 固定宿主包改为 `@deepseek-ai/dsh-app-boot@0.4.0-alpha.1`、`@deepseek-ai/dsh-agent-instructions@0.4.0-alpha.1` 与 `@deepseek-ai/cosmokit@1.10.2-alpha.4`，`release-gates` 门禁同步；徽章保持 0.4.x。
+
+### Removed
+
+- **旧 0.3 宿主兼容移除**：不再支持 0.3 线（含 `0.3.0-rc.4` 等预发布版）；核查源码后没有额外的旧宿主回退分支需要删除，插件自身配置与数据迁移保持不变。
+
 ## [0.3.0] - 2026-12-22
 
 ### Fixed
