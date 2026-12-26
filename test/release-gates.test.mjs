@@ -209,9 +209,9 @@ test('9. CLAUDE.md 的当前基线不落后于 package.json 的 DSH 开发依赖
   const { devDependencies } = JSON.parse(read('package.json'));
   const current = devDependencies['@deepseek-ai/dsh-typert-protocol'];
   const claude = read('CLAUDE.md');
-  const marker = '### 0.3.0 系列';
+  const marker = '### 0.4.0 系列';
   const start = claude.indexOf(marker);
-  assert.ok(start >= 0, 'CLAUDE.md 必须有「0.3.0 系列」当前基线章节');
+  assert.ok(start >= 0, 'CLAUDE.md 必须有「0.4.0 系列」当前基线章节');
   const section = claude.slice(start + marker.length).split('\n### ')[0];
   assert.ok(section.includes(current), `当前基线必须写出 package.json 的 ${current}`);
   assert.ok(!section.includes('0.3.0-rc.2'), '当前基线不得残留旧版本 0.3.0-rc.2');

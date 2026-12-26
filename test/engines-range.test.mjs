@@ -12,16 +12,16 @@ import { badgeText } from '../scripts/update-badges.mjs';
  * 宿主判定用 semver.satisfies(runtimeVersion, range, { includePrerelease: true })
  * （dsh-app-boot/lib/index.js），所以本测试也必须在同一参数下判定，否则会得出假阴性。
  *
- * 新声明为 `>=0.3.0-0 <=0.3.99`：放行 0.3.0 整条预发布线（alpha/rc）与正式版，
- * 到 0.3.99 为止，0.3.100 与 0.4.0 起拒绝；0.3.0 以下一切版本拒绝。
- * 下界带 `-0` 是因为字面 `>=0.3.0` 在 includePrerelease 判定下会拒掉 0.3.0-rc.2
- * （当前官方最新发布，已实测），`-0` 表示 0.3.0 的全部预发布都算下界之内。
+ * 新声明为 `>=0.4.0-alpha.1 <=0.4.99`：只放行 0.4.0 整条线（含当前最新发布
+ * 0.4.0-alpha.1 及其后的预发布与正式版），到 0.4.99 为止；0.3.x 与 0.5.0 起拒绝。
+ * 下界写实测到的最低版本 0.4.0-alpha.1：字面 `>=0.4.0` 在 includePrerelease 判定下
+ * 会拒掉 0.4.0-alpha.1。旧版 0.3 线支持已移除，不再兼容。
  *
  * 两类历史错误写法各自被一条断言钉住：
- *   - 字面 `>=0.3.0`（无 `-0`）：在 includePrerelease 下会拒掉 0.3.0-rc.2；
- *   - `<0.3.0`（只到预发布）：会拒掉 0.3.0 正式版，与「支持正式版」矛盾。
+ *   - 字面 `>=0.4.0`（不带预发布下界）：在 includePrerelease 下会拒掉 0.4.0-alpha.1；
+ *   - `<0.4.0`（只到预发布）：会拒掉 0.4.0 正式版，与「支持正式版」矛盾。
  *
- * 所以「下界带 -0 放行整条 rc 线、上界精确到 0.3.99」必须有正向与负向两组断言同时锁住，缺一边就会漂移。
+ * 所以「下界带 0.4.0-alpha.1 放行整条 0.4 线、上界精确到 0.4.99」必须有正向与负向两组断言同时锁住，缺一边就会漂移。
  */
 
 const pkgUrl = new URL('../package.json', import.meta.url);
@@ -138,21 +138,23 @@ test('内联 semver 回退与真实 semver 判定逐项一致', (t) => {
     return;
   }
   const versions = [
-    '0.3.0-alpha.1',
-    '0.3.0-rc.1',
-    '0.3.0-rc.2',
+    '0.4.0-alpha.1',
+    '0.4.0-alpha.2',
+    '0.4.0-rc.1',
+    '0.4.0',
+    '0.4.99',
+    '0.3.0-rc.4',
     '0.3.0',
     '0.3.99',
-    '0.2.3-alpha.4',
-    '0.2.2-rc.5',
-    '0.3.100',
-    '0.4.0'
+    '0.4.0-0',
+    '0.5.0-alpha.1',
+    '0.5.0'
   ];
   const ranges = [
-    '>=0.3.0-0 <=0.3.99',
-    '>=0.3.0 <=0.3.99',
-    '>=0.3.0-0 <0.3.0',
-    '>=0.2.2-rc.1 <=0.3.0-rc.1'
+    '>=0.4.0-alpha.1 <=0.4.99',
+    '>=0.4.0 <=0.4.99',
+    '>=0.4.0-alpha.1 <0.4.0',
+    '>=0.3.0-0 <=0.3.99'
   ];
   for (const range of ranges) {
     for (const version of versions) {
@@ -165,13 +167,13 @@ test('内联 semver 回退与真实 semver 判定逐项一致', (t) => {
   }
 });
 
-/** 声明本身必须是新区间，且不得钉死在比 0.3.99 更低的版本上。 */
-test('engines.dsh 声明为 >=0.3.0-0 <=0.3.99', () => {
+/** 声明本身必须是新区间，且不得钉死在比 0.4.99 更低的版本上。 */
+test('engines.dsh 声明为 >=0.4.0-alpha.1 <=0.4.99', () => {
   const range = readRange();
   assert.equal(typeof range, 'string', 'engines.dsh 必须声明为字符串');
-  assert.equal(range, '>=0.3.0-0 <=0.3.99');
-  assert.ok(range.includes('>=0.3.0-0'), '下界必须保持 >=0.3.0-0，实际为: ' + range);
-  assert.ok(range.includes('<=0.3.99'), '上界必须是精确的 <=0.3.99，实际为: ' + range);
+  assert.equal(range, '>=0.4.0-alpha.1 <=0.4.99');
+  assert.ok(range.includes('>=0.4.0-alpha.1'), '下界必须保持 >=0.4.0-alpha.1，实际为: ' + range);
+  assert.ok(range.includes('<=0.4.99'), '上界必须是精确的 <=0.4.99，实际为: ' + range);
 
   const clauses = range.split(' ').filter(Boolean);
   assert.ok(
@@ -180,34 +182,36 @@ test('engines.dsh 声明为 >=0.3.0-0 <=0.3.99', () => {
   );
 });
 
-/** 正向：新区间内的版本都必须接受，含 0.3.0 预发布线与正式版。 */
-test('区间内的版本必须全部判为兼容（0.3.0 预发布线到 0.3.99）', () => {
+/** 正向：新区间内的版本都必须接受，含 0.4.0 预发布线与正式版。 */
+test('区间内的版本必须全部判为兼容（0.4.0 预发布线到 0.4.99）', () => {
   const range = readRange();
-  for (const v of ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.99']) {
+  for (const v of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0', '0.4.99']) {
     assert.equal(satisfies(v, range), true, v + ' 必须通过: ' + range);
   }
 });
 
-/** 负向：新区间外的版本都必须拒绝，0.3.0 以下与 0.3.100 起都在外。 */
-test('区间外的版本必须全部判为不兼容（0.3.0 以下与 0.3.100 起）', () => {
+/** 负向：新区间外的版本都必须拒绝，旧 0.3 线与 0.5.0 起都在外。 */
+test('区间外的版本必须全部判为不兼容（旧 0.3 线与 0.5.0 起）', () => {
   const range = readRange();
-  for (const v of ['0.2.3-alpha.4', '0.2.2-rc.5', '0.3.100', '0.4.0']) {
+  for (const v of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.99', '0.4.0-0', '0.5.0-alpha.1', '0.5.0']) {
     assert.equal(satisfies(v, range), false, v + ' 必须被拒绝: ' + range);
   }
 });
 
 /**
- * 反向守护：若有人把下界改成造成的写会让 rc 线被拒（无 -0）或拒绝 0.3.0 正式版（`<0.3.0`），必须变红。
+ * 反向守护：若有人把下界写成会拒掉 0.4.0-alpha.1（不带预发布下界）或拒绝 0.4.0 正式版（`<0.4.0`），必须变红。
  */
-test('下界 -0 与上界 <=0.3.99 的判别点（守住这条回归）', () => {
-  //字面 >=0.3.0 在 includePrerelease 下会拒掉 rc.2（当前最新发布）
-  assert.equal(satisfies('0.3.0-rc.2', '>=0.3.0 <=0.3.99'), false, '下界字面 >=0.3.0 必须拒 rc.2');
-  assert.equal(satisfies('0.3.0-rc.2', '>=0.3.0-0 <=0.3.99'), true, '新区间必须收 rc.2');
-  // `<0.3.0` 只到预发布，会拒正式版
-  assert.equal(satisfies('0.3.0', '>=0.3.0-0 <0.3.0'), false);
-  //上界精确：0.3.100 必须拒
-  assert.equal(satisfies('0.3.100', '>=0.3.0-0 <=0.3.99'), false);
-  assert.equal(satisfies('0.3.99', '>=0.3.0-0 <=0.3.99'), true);
+test('下界 >=0.4.0-alpha.1 与上界 <=0.4.99 的判别点（守住这条回归）', () => {
+  // 字面 >=0.4.0 在 includePrerelease 下会拒掉 0.4.0-alpha.1（当前最新发布）
+  assert.equal(satisfies('0.4.0-alpha.1', '>=0.4.0 <=0.4.99'), false, '下界字面 >=0.4.0 必须拒 0.4.0-alpha.1');
+  assert.equal(satisfies('0.4.0-alpha.1', '>=0.4.0-alpha.1 <=0.4.99'), true, '新区间必须收 0.4.0-alpha.1');
+  // `<0.4.0` 只到预发布，会拒正式版
+  assert.equal(satisfies('0.4.0', '>=0.4.0-alpha.1 <0.4.0'), false);
+  // 上界精确：0.5.0 必须拒
+  assert.equal(satisfies('0.5.0', '>=0.4.0-alpha.1 <=0.4.99'), false);
+  assert.equal(satisfies('0.4.99', '>=0.4.0-alpha.1 <=0.4.99'), true);
+  // 旧 0.3 线不再放行
+  assert.equal(satisfies('0.3.0', '>=0.4.0-alpha.1 <=0.4.99'), false);
 });
 
 /**
@@ -250,8 +254,8 @@ test('宿主 evaluatePluginCompatibility 对同一声明给出相同判定', asy
   }
   const { evaluatePluginCompatibility } = await import(pathToFileURL(bootPath).href);
   const pkg = JSON.parse(fs.readFileSync(pkgUrl, 'utf-8'));
-  const accept = ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0', '0.3.99'];
-  const reject = ['0.2.3-alpha.4', '0.2.2-rc.5', '0.3.100', '0.4.0'];
+  const accept = ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0', '0.4.99'];
+  const reject = ['0.3.0-alpha.1', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.3.99', '0.4.0-0', '0.5.0-alpha.1', '0.5.0'];
   for (const v of accept) {
     assert.equal(evaluatePluginCompatibility(pkg, {}, v), undefined, '宿主必须接受 ' + v);
   }
@@ -261,11 +265,13 @@ test('宿主 evaluatePluginCompatibility 对同一声明给出相同判定', asy
 });
 
 /**
- * 徽章必须与声明同源：engines.dsh 放行整条 0.3 线，徽章就显示 `0.3.x`。
- * `0.3.99` 只是拒绝 `0.3.100` 与 `0.4.0` 的人工上界哨兵，不是对外承诺的具体补丁号。
+ * 徽章必须与声明同源：engines.dsh 放行整条 0.4 线，徽章就显示 `0.4.x`。
+ * `0.4.99` 只是拒绝 `0.4.100` 与 `0.5.0` 的人工上界哨兵，不是对外承诺的具体补丁号。
  * 非 99 的真实闭区间仍原样显示，用来证明例外分支没有被写宽。
  */
-test('徽章文本把 <=0.3.99 这一人工上界归约为 0.3.x', () => {
+test('徽章文本把 <=0.4.99 这一人工上界归约为 0.4.x', () => {
+  assert.equal(badgeText('>=0.4.0-alpha.1 <=0.4.99'), '0.4.x');
+  // 历史区间样例：证明归约规则对旧写法同样成立
   assert.equal(badgeText('>=0.3.0-0 <=0.3.99'), '0.3.x');
   // 例外只针对 99 哨兵：真实精确闭区间必须原样显示
   assert.equal(badgeText('>=0.3.0-0 <=0.3.0-rc.4'), '0.3.0-rc.4');
